@@ -556,47 +556,168 @@ function startCollectionAnimator() {
   }, 360);
 }
 
+function removeSpriteBackground(canvas) {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const w = canvas.width;
+  const h = canvas.height;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  // Próbkowanie koloru tła z 4 narożników kafelka
+  const corners = [
+    0,
+    (w - 1) * 4,
+    (h - 1) * w * 4,
+    ((h - 1) * w + (w - 1)) * 4
+  ];
+  let bgR = 0, bgG = 0, bgB = 0;
+  corners.forEach((idx) => {
+    bgR += data[idx];
+    bgG += data[idx + 1];
+    bgB += data[idx + 2];
+  });
+  bgR /= 4; bgG /= 4; bgB /= 4;
+
+  const isBgColor = (r, g, b) => {
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    if (dist < 145) return true;
+    // Zapas na artefakty JPEG w odcieniach magenty
+    if (r > 150 && b > 140 && g < 120 && (r - g) > 50 && (b - g) > 45) return true;
+    return false;
+  };
+
+  // 1. Flood-fill od wszystkich 4 krawędzi kafelka
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0, tail = 0;
+
+  const enqueue = (x, y) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const p = y * w + x;
+    if (visited[p]) return;
+    const i = p * 4;
+    if (!isBgColor(data[i], data[i + 1], data[i + 2])) return;
+    visited[p] = 1;
+    queue[tail++] = p;
+  };
+
+  for (let x = 0; x < w; x++) {
+    enqueue(x, 0);
+    enqueue(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    enqueue(0, y);
+    enqueue(w - 1, y);
+  }
+
+  while (head < tail) {
+    const p = queue[head++];
+    const x = p % w;
+    const y = (p / w) | 0;
+    data[p * 4 + 3] = 0;
+
+    enqueue(x + 1, y);
+    enqueue(x - 1, y);
+    enqueue(x, y + 1);
+    enqueue(x, y - 1);
+  }
+
+  // 2. Zamknięte oczka czystej magenty wewnątrz obiektu (np. między liśćmi)
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (r > 210 && b > 190 && g < 75) {
+      data[i + 3] = 0;
+    }
+  }
+
+  // 3. Usunięcie 1-pikselowej różowej poświaty (despill) na styku z tłem
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const p = y * w + x;
+      const i = p * 4;
+      if (data[i + 3] === 0) continue;
+      const nearTransparent =
+        data[(p - 1) * 4 + 3] === 0 ||
+        data[(p + 1) * 4 + 3] === 0 ||
+        data[(p - w) * 4 + 3] === 0 ||
+        data[(p + w) * 4 + 3] === 0;
+      if (nearTransparent) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        if (r > g + 25 && b > g + 20) {
+          data[i + 3] = 0;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
 async function initExternalAssets() {
-  const load = (key) => new Promise((res) => {
-    const url = getAssetUrl(key);
+  const loadFile = (keys) => new Promise((res) => {
+    const file = keys.map((k) => ASSET_CONFIG[k]).find(Boolean);
+    if (!file) return res(null);
+    const url = file.startsWith("http") ? file : encodeURI(ASSET_BASE_URL + file);
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => res(img);
     img.onerror = () => {
-      console.warn(`[Didici] Nie udało się wczytać grafiki (${key}): ${url}`);
+      console.warn(`[Didici] Błąd ładowania grafiki (${keys[0]}): ${url}`);
       res(null);
     };
     img.src = url;
   });
 
   const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
-    load("background"),
-    load("shelf"),
-    load("plant"),
-    load("gem"),
-    load("butterfly"),
-    load("shroom")
+    loadFile(["background", "workshopBg"]),
+    loadFile(["shelf", "shelfBg"]),
+    loadFile(["plant", "plants"]),
+    loadFile(["gem", "minerals"]),
+    loadFile(["butterfly", "butterflies"]),
+    loadFile(["shroom", "mushrooms"])
   ]);
 
   if (bg) assets.bgImg = bg;
   if (shelf) assets.shelfImg = shelf;
 
-  [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([k, img]) => {
-    if (!img) return;
-    assets.sprites[k] = [];
+  const spriteGroups = [
+    [["plant", "plants"], plant],
+    [["gem", "minerals"], gem],
+    [["butterfly", "butterflies"], butterfly],
+    [["shroom", "mushrooms"], shroom]
+  ];
+
+  spriteGroups.forEach(([aliases, img]) => {
+    if (!img || !img.naturalWidth) return;
     const cols = 3, rows = 2;
-    const cw = img.naturalWidth / cols;
-    const ch = img.naturalHeight / rows;
+    const cw = Math.floor(img.naturalWidth / cols);
+    const ch = Math.floor(img.naturalHeight / rows);
+    const slices = [];
+
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cv = document.createElement("canvas");
         cv.width = cw;
         cv.height = ch;
         cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
-        assets.sprites[k].push(cv);
+        removeSpriteBackground(cv);
+        slices.push(cv);
       }
     }
+
+    aliases.forEach((key) => {
+      assets.sprites[key] = slices;
+      if (typeof loadedSprites !== "undefined") loadedSprites[key] = slices;
+    });
   });
+
+  // Bezwarunkowe odświeżenie kafelków i widoków zaraz po pobraniu grafik
+  if (typeof renderStartShelfTiles === "function") renderStartShelfTiles();
+  if (typeof renderPracownia === "function") renderPracownia();
+  if (typeof renderCollectionShelves === "function") renderCollectionShelves();
+}
 
   // Natychmiastowe przerysowanie po załadowaniu grafik z GitHuba
   if (state.activeTab === "pracownia") renderPracownia();
