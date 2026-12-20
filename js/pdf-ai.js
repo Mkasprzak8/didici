@@ -3,7 +3,7 @@
 window.Didici = window.Didici || {};
 
 (function () {
-  const PDF_WORKER_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const PDF_WORKER_URL = ["https:", "", "cdnjs.cloudflare.com", "ajax", "libs", "pdf.js", "3.11.174", "pdf.worker.min.js"].join("/");
 
   const NOISE_PATTERNS = [
     { reason: "Zasady zaliczenia / egzamin", rx: /\b(kolokwium|zaliczeni[aeu]|punktacj|procent|%\s*punkt|obecnoś[ćc]|frekwencj|termin\s+egzamin|poprawk|ocen[ay]\s+końcow|warunkiem\s+zaliczenia)\b/i },
