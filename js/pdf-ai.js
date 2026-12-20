@@ -17,6 +17,9 @@ window.Didici = window.Didici || {};
     { reason: "Numeracja slajdu / strony", rx: /^(slajd|strona|str\.|page)\s*\d+(\s*\/\s*\d+)?$/i }
   ];
 
+  /* ===================================================================
+     1. EKSTRAKCJA PDF / TXT PO STRONIE PRZEGLĄDARKI
+     =================================================================== */
   async function extractFromFile(file) {
     if (!file) throw new Error("Nie wybrano pliku.");
     const name = file.name || "";
@@ -62,6 +65,103 @@ window.Didici = window.Didici || {};
     return { text: fullText, format: "PDF", numPages: pdf.numPages };
   }
 
+  /* ===================================================================
+     2. KOMUNIKACJA Z GEMINI API (RETRY DLA 503 / 429)
+     =================================================================== */
+  function parseGeminiJson(rawText) {
+    const cleaned = String(rawText || "")
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    return JSON.parse(cleaned);
+  }
+
+  async function callGeminiWithRetry(prompt, apiKey, onToast) {
+    const trimmedKey = String(apiKey || "").trim();
+    if (!trimmedKey) {
+      throw new Error("Brak klucza Gemini API.");
+    }
+
+    const body = JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        temperature: 0.3
+      }
+    });
+
+    let lastError = null;
+    for (const model of GEMINI_MODELS) {
+      const endpoint = [
+        "https:", "", "generativelanguage.googleapis.com",
+        "v1beta", "models", `${model}:generateContent?key=${encodeURIComponent(trimmedKey)}`
+      ].join("/");
+
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body
+          });
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => "");
+            let shortMsg = `HTTP ${res.status}`;
+            try {
+              const parsedErr = JSON.parse(errText);
+              if (parsedErr?.error?.message) shortMsg = `${res.status}: ${parsedErr.error.message}`;
+            } catch (_) {}
+
+            lastError = new Error(shortMsg);
+
+            // Błędy nieodwracalne (klucz, uprawnienia, brak modelu) — nie ponawiamy
+            if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+              break;
+            }
+
+            // Błędy przejściowe (503 / 429 / 5xx) — ponawiamy z opóźnieniem
+            if ((res.status === 503 || res.status === 429 || res.status >= 500) && attempt < maxAttempts) {
+              const waitMs = attempt * 1300;
+              if (typeof onToast === "function") {
+                onToast(
+                  res.status === 429
+                    ? `Limit zapytań Gemini (429) — ponawiam próbę (${attempt + 1}/${maxAttempts})…`
+                    : `Serwer Gemini chwilowo przeciążony (${res.status}) — ponawiam (${attempt + 1}/${maxAttempts})…`,
+                  "info"
+                );
+              }
+              await new Promise((r) => setTimeout(r, waitMs));
+              continue;
+            }
+            throw lastError;
+          }
+
+          const json = await res.json();
+          const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!text) throw new Error("Pusta odpowiedź z Gemini API.");
+          return parseGeminiJson(text);
+        } catch (err) {
+          lastError = err;
+          if (attempt < maxAttempts && !/^40[0134]:/.test(String(err.message || ""))) {
+            if (typeof onToast === "function") {
+              onToast(`Ponawiam połączenie z Gemini API (${attempt + 1}/${maxAttempts})…`, "info");
+            }
+            await new Promise((r) => setTimeout(r, attempt * 1100));
+          } else {
+            break;
+          }
+        }
+      }
+    }
+    throw lastError || new Error("Nieznany błąd połączenia z Gemini API.");
+  }
+
+  /* ===================================================================
+     3. ODSZUMIANIE (KONTEKSTOWE AI + FALLBACK LOKALNY)
+     =================================================================== */
   function cleanNoiseLocal(rawText) {
     const raw = String(rawText || "").replace(/\r\n/g, "\n").trim();
     const blocks = raw
@@ -99,97 +199,6 @@ window.Didici = window.Didici || {};
     };
   }
 
-  function shuffleOptionsWithAnswer(options, correctIndex) {
-    if (!Array.isArray(options) || options.length < 2) return null;
-    const mapped = options.map((text, idx) => ({
-      text: String(text || "").trim(),
-      correct: idx === correctIndex
-    }));
-    for (let i = mapped.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [mapped[i], mapped[j]] = [mapped[j], mapped[i]];
-    }
-    return mapped;
-  }
-
-  function buildLocalFlashcards(cleanText, limit) {
-    const paragraphs = cleanText
-      .split(/\n{2,}/)
-      .map((p) => p.trim())
-      .filter((p) => p.length >= 20);
-
-    const source = paragraphs.length ? paragraphs : [cleanText];
-    const capped = source.slice(0, Math.max(1, Math.min(50, limit || 12)));
-
-    return capped.map((chunk, idx) => {
-      const sentences = chunk.split(/(?<=[.!?])\s+/).filter(Boolean);
-      const lead = sentences[0] || chunk;
-      const titleWords = lead.replace(/[()[\]]/g, "").split(/\s+/).slice(0, 6).join(" ");
-      const title = titleWords.length > 52 ? titleWords.slice(0, 49) + "…" : titleWords;
-
-      return {
-        id: `card-${Date.now()}-${idx}`,
-        module: `Moduł ${Math.floor(idx / 5) + 1}`,
-        title: title || `Zagadnienie ${idx + 1}`,
-        content: chunk,
-        question: `Wyjaśnij zagadnienie: ${title}?`,
-        answer: chunk,
-        explanation: "Fiszka wygenerowana lokalnie na podstawie oczyszczonego materiału.",
-        mastered: false
-      };
-    });
-  }
-
-  async function callGeminiWithRetry(prompt, apiKey, onToast) {
-    const body = JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.3
-      }
-    });
-
-    let lastError = null;
-    for (const model of GEMINI_MODELS) {
-      const endpoint = [
-        "https:", "", "generativelanguage.googleapis.com",
-        "v1beta", "models", `${model}:generateContent?key=${encodeURIComponent(apiKey)}`
-      ].join("/");
-
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-          const res = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body
-          });
-          if (!res.ok) {
-            const errText = await res.text().catch(() => "");
-            let shortMsg = `HTTP ${res.status}`;
-            try {
-              const parsedErr = JSON.parse(errText);
-              if (parsedErr?.error?.message) shortMsg = `${res.status}: ${parsedErr.error.message}`;
-            } catch (_) {}
-            lastError = new Error(shortMsg);
-            if (res.status === 404 || res.status === 400 || res.status === 403) break;
-            throw lastError;
-          }
-          const json = await res.json();
-          const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!text) throw new Error("Pusta odpowiedź z Gemini API.");
-          return JSON.parse(text);
-        } catch (err) {
-          lastError = err;
-          if (attempt < 2) {
-            if (typeof onToast === "function") onToast("Ponawiam połączenie z Gemini API…", "info");
-            await new Promise((r) => setTimeout(r, 900));
-          }
-        }
-      }
-    }
-    throw lastError || new Error("Nieznany błąd połączenia z Gemini API.");
-  }
-
   async function cleanNoiseWithAI(rawText, apiKey, onToast) {
     const raw = String(rawText || "").replace(/\r\n/g, "\n").trim();
     const trimmedKey = String(apiKey || "").trim();
@@ -197,10 +206,10 @@ window.Didici = window.Didici || {};
 
     const prompt = [
       "Jesteś inteligentnym redaktorem materiałów edukacyjnych. Przeanalizuj poniższy tekst jako całość i samodzielnie, kontekstowo zdecyduj, które fragmenty są wartościową wiedzą merytoryczną, a które są szumem.",
-      "NIE stosuj sztywnych reguł ani mechanicznych list słów-kluczy — oceniaj sens każdego fragmentu w kontekście głównego tematu dokumentu. Jako szum traktuj wyłącznie to, co realnie nie wnosi wiedzy do nauki (np. wtrącenia organizacyjne, dygresje, metadane, powtórzone nagłówki/stopki, numery stron, luźne komentarze poboczne, zbędne ozdobniki), ale zachowuj definicje, mechanizmy, kontekst i przykłady ilustrujące temat.",
+      "NIE stosuj sztywnych reguł ani mechanicznych list słów-kluczy — oceniaj sens każdego fragmentu w kontekście głównego tematu dokumentu. Jako szum traktuj wyłącznie to, co realnie nie wnosi wiedzy do nauki (np. wtrącenia organizacyjne, zasady zaliczenia, dygresje, metadane, powtórzone nagłówki/stopki, numery stron, luźne komentarze poboczne), ale zachowuj definicje, mechanizmy, daty, nazwiska, kontekst i przykłady ilustrujące temat.",
       'Zwróć WYŁĄCZNIE poprawny JSON w schemacie: {"detectedTopic":"krótki temat materiału","detectedScope":"1-zdaniowe podsumowanie zakresu merytorycznego","removedItems":[{"reason":"krótkie uzasadnienie Twojej decyzji","text":"dokładny odrzucony fragment"}],"cleanText":"pełny oczyszczony tekst gotowy do nauki"}',
       "TEKST ŹRÓDŁOWY:",
-      raw.slice(0, 28000)
+      raw.slice(0, 32000)
     ].join("\n\n");
 
     try {
@@ -223,104 +232,236 @@ window.Didici = window.Didici || {};
     }
   }
 
-  async function cleanAndGenerateDeck({
-    rawText,
-    apiKey,
-    limit = 12,
-    style = "zrozumienie",
-    includeDates = false,
-    includeNames = false,
-    existingReport = null,
-    onToast
-  } = {}) {
+  /* ===================================================================
+     4. PODZIAŁ NA KRÓTKIE CHUNKI WIEDZY (AI + FALLBACK LOKALNY)
+     =================================================================== */
+  function buildLocalKnowledgeChunks(cleanText) {
+    const normalized = String(cleanText || "").replace(/\r\n/g, "\n").trim();
+    if (!normalized) return [];
+
+    const rawParagraphs = normalized
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 15);
+
+    const blocks = [];
+    for (const para of rawParagraphs.length ? rawParagraphs : [normalized]) {
+      if (para.length <= 360) {
+        blocks.push(para);
+      } else {
+        const sentences = para.split(/(?<=[.!?])\s+/).filter(Boolean);
+        let acc = "";
+        for (const s of sentences) {
+          if (acc && (acc.length + s.length + 1) > 320) {
+            blocks.push(acc.trim());
+            acc = s;
+          } else {
+            acc = acc ? `${acc} ${s}` : s;
+          }
+        }
+        if (acc.trim()) blocks.push(acc.trim());
+      }
+    }
+
+    return blocks.map((chunk, idx) => {
+      const firstSent = chunk.split(/(?<=[.!?])\s+/)[0] || chunk;
+      const cleanLead = firstSent.replace(/[()[\]]/g, "").trim();
+      const words = cleanLead.split(/\s+/).slice(0, 6).join(" ");
+      const title = words.length > 54 ? words.slice(0, 51) + "…" : words;
+      return {
+        id: `chunk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        module: `Moduł ${Math.floor(idx / 5) + 1}`,
+        title: title || `Zagadnienie ${idx + 1}`,
+        content: chunk,
+        mastered: false
+      };
+    });
+  }
+
+  async function chunkKnowledgeText({ cleanText, apiKey, onToast } = {}) {
+    const text = String(cleanText || "").trim();
+    if (!text) return [];
     const trimmedKey = String(apiKey || "").trim();
 
     if (!trimmedKey) {
-      const localReport = cleanNoiseLocal(rawText);
-      if (typeof onToast === "function") {
-        onToast("Brak klucza Gemini API — utworzono zestaw w trybie Fiszek (pytania A–D wymagają klucza AI).", "info");
-      }
-      return {
-        mode: "flashcard-only",
-        cleaningReport: localReport,
-        cards: buildLocalFlashcards(localReport.cleanText, limit)
-      };
+      return buildLocalKnowledgeChunks(text);
     }
 
-    const useExistingAiClean = Boolean(existingReport && existingReport.cleanedByAi && existingReport.cleanText);
-    const textForModel = useExistingAiClean ? existingReport.cleanText : rawText;
-
     const prompt = [
-      "Jesteś ekspertem dydaktyki akademickiej. Przeanalizuj poniższy tekst po polsku i zwróć WYŁĄCZNIE poprawny JSON.",
-      useExistingAiClean
-        ? "Tekst został już wstępnie oczyszczony — skup się na ułożeniu pytań wyłącznie z tej merytorycznej treści."
-        : "KROK 1 (Odszumianie kontekstowe): Samodzielnie przeanalizuj cały tekst i zdecyduj, co jest wartością merytoryczną, a co szumem. Nie kieruj się sztywnymi wytycznymi — oceniaj po sensie i kontekście. Zapisz swoje decyzje w cleaningReport, a pytania generuj WYŁĄCZNIE z oczyszczonej treści (cleanText).",
-      `KROK 2 (Karty): Wygeneruj maksymalnie ${Math.max(5, Math.min(50, limit))} kart nauki w stylu: ${style}.`,
-      `Pytania o daty: ${includeDates ? "TAK" : "NIE (data może być tylko kontekstem w pytaniu, nigdy odpowiedzią)"}.`,
-      `Pytania o nazwiska: ${includeNames ? "TAK" : "NIE (nazwisko może być tylko kontekstem w pytaniu, nigdy odpowiedzią)"}.`,
-      "Zasady odpowiedzi A-D: dokładnie 4 warianty (1 poprawny + 3 wiarygodne dystraktory), identyczna forma gramatyczna i zbliżona długość wszystkich 4 opcji, brak słów-pułapek.",
-      'Wymagany schemat JSON: {"cleaningReport":{"detectedTopic":"...","detectedScope":"...","removedItems":[{"reason":"uzasadnienie decyzji AI","text":"odrzucony fragment"}],"cleanText":"..."},"cards":[{"title":"...","content":"...","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"..."}]}',
-      "TEKST ŹRÓDŁOWY:",
-      textForModel.slice(0, 28000)
+      "Jesteś ekspertem dydaktyki i projektowania mikro-lekcji. Podziel CAŁY poniższy oczyszczony tekst edukacyjny na krótkie, przyswajalne fragmenty wiedzy (chunki), aby student nie czytał ściany tekstu.",
+      "Zasady:",
+      "1. Nie pomijaj żadnej ważnej informacji merytorycznej z tekstu — pokryj cały materiał od początku do końca.",
+      "2. Każdy chunk musi mieć zwięzły, konkretny tytuł (`title`, 2–7 słów) oraz krótką, klarowną treść (`content`, 1–3 zdania, po polsku).",
+      '3. Przykład dobrego chunku: {"title":"Model wielomagazynowy pamięci","content":"Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968) dzieli pamięć na sensoryczną, krótkotrwałą oraz długotrwałą."}',
+      'Zwróć WYŁĄCZNIE poprawny JSON w schemacie: {"chunks":[{"title":"...","content":"..."}]}',
+      "OCZYSZCZONY TEKST:",
+      text.slice(0, 32000)
     ].join("\n\n");
 
     try {
-      if (typeof onToast === "function") onToast("Odszumianie i generowanie pytań przez Gemini AI…", "info");
+      if (typeof onToast === "function") onToast("AI dzieli materiał na krótkie fragmenty wiedzy…", "info");
       const data = await callGeminiWithRetry(prompt, trimmedKey, onToast);
+      const list = Array.isArray(data.chunks) ? data.chunks : [];
+      const mapped = list
+        .filter((c) => c && String(c.content || "").trim())
+        .map((c, idx) => ({
+          id: `chunk-ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          module: `Moduł ${Math.floor(idx / 5) + 1}`,
+          title: String(c.title || `Zagadnienie ${idx + 1}`).trim(),
+          content: String(c.content || "").trim(),
+          mastered: false
+        }));
 
-      const aiCards = Array.isArray(data.cards) ? data.cards : [];
-      const mappedCards = aiCards
-        .filter((c) => c && c.question && Array.isArray(c.options) && c.options.length === 4)
-        .map((c, idx) => {
-          const correctIdx = Number.isInteger(c.correctIndex) && c.correctIndex >= 0 && c.correctIndex < 4 ? c.correctIndex : 0;
-          const mcqOptions = shuffleOptionsWithAnswer(c.options, correctIdx);
-          return {
-            id: `ai-${Date.now()}-${idx}`,
-            module: `Moduł ${Math.floor(idx / 5) + 1}`,
-            title: String(c.title || `Zagadnienie ${idx + 1}`),
-            content: String(c.content || c.explanation || c.options[correctIdx]),
-            question: String(c.question),
-            answer: String(c.options[correctIdx]),
-            explanation: String(c.explanation || ""),
-            mcqOptions,
-            mastered: false
-          };
-        });
-
-      if (!mappedCards.length) throw new Error("AI nie zwróciło poprawnych pytań.");
-
-      const report = useExistingAiClean
-        ? existingReport
-        : {
-            cleanedByAi: true,
-            detectedTopic: data.cleaningReport?.detectedTopic || "Materiał do nauki",
-            detectedScope: data.cleaningReport?.detectedScope || "Oczyszczono kontekstowo przez AI",
-            removedItems: Array.isArray(data.cleaningReport?.removedItems) ? data.cleaningReport.removedItems : [],
-            rawText: String(rawText || ""),
-            cleanText: String(data.cleaningReport?.cleanText || rawText || "")
-          };
-
-      if (typeof onToast === "function") onToast(`Utworzono ${mappedCards.length} pytań egzaminacyjnych A–D.`, "success");
-      return { mode: "mcq", cleaningReport: report, cards: mappedCards };
+      if (!mapped.length) throw new Error("AI nie zwróciło poprawnych fragmentów wiedzy.");
+      return mapped;
     } catch (err) {
-      console.warn("[Didici] Błąd Gemini API, przełączam na tryb lokalny:", err);
-      const localReport = cleanNoiseLocal(rawText);
+      console.warn("[Didici] Błąd podziału na chunki przez AI, użyto podziału lokalnego:", err);
       if (typeof onToast === "function") {
-        onToast(`Błąd Gemini API (${err.message}) — przełączono na Fiszki.`, "warning");
+        onToast(`Błąd podziału AI (${err.message}) — użyto podziału lokalnego.`, "warning");
       }
-      return {
-        mode: "flashcard-only",
-        cleaningReport: localReport,
-        cards: buildLocalFlashcards(localReport.cleanText, limit)
-      };
+      return buildLocalKnowledgeChunks(text);
     }
+  }
+
+  /* ===================================================================
+     5. GENERATOR TESTÓW A–D (DLA KSIĄG ORAZ NOTATNIKA)
+     =================================================================== */
+  function shuffleOptionsWithAnswer(options, correctIndex) {
+    if (!Array.isArray(options) || options.length !== 4) return null;
+    const mapped = options.map((text, idx) => ({
+      text: String(text || "").trim(),
+      correct: idx === Number(correctIndex)
+    }));
+    if (mapped.some((o) => !o.text) || !mapped.some((o) => o.correct)) return null;
+
+    for (let i = mapped.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [mapped[i], mapped[j]] = [mapped[j], mapped[i]];
+    }
+    return mapped;
+  }
+
+  async function generateQuizWithAI({
+    sourceText,
+    count = 10,
+    style = "zrozumienie",
+    includeDates = false,
+    includeNames = false,
+    apiKey,
+    onToast
+  } = {}) {
+    const text = String(sourceText || "").trim();
+    const trimmedKey = String(apiKey || "").trim();
+    if (!trimmedKey) {
+      throw new Error("Brak klucza Gemini API. Wklej klucz w górnym pasku (przycisk „api”).");
+    }
+    if (!text) {
+      throw new Error("Brak treści źródłowej do wygenerowania testu.");
+    }
+
+    const safeCount = Math.max(5, Math.min(50, Number(count) || 10));
+    const dateRule = includeDates
+      ? "TAK — możesz tworzyć pytania dotyczące dat, lat i okresów występujących w tekście."
+      : "NIE — zakaz pytania wprost o datę lub rok jako odpowiedź; data może wystąpić wyłącznie jako kontekst w treści pytania.";
+    const nameRule = includeNames
+      ? "TAK — możesz tworzyć pytania o nazwiska autorów, badaczy lub postaci z tekstu."
+      : "NIE — zakaz pytania wprost o nazwisko jako odpowiedź; nazwisko może wystąpić wyłącznie jako kontekst w treści pytania.";
+
+    const prompt = [
+      "Jesteś ekspertem dydaktyki akademickiej. Wygeneruj po polsku zestaw pytań testowych jednokrotnego wyboru (A–D) WYŁĄCZNIE na podstawie dostarczonego tekstu.",
+      `Liczba pytań: dokładnie ${safeCount} (lub maksymalnie tyle, na ile pozwala materiał, jeśli tekst jest bardzo krótki).`,
+      `Styl pytań: ${style}.`,
+      `Daty: ${dateRule}`,
+      `Nazwiska: ${nameRule}`,
+      "Zasady opcji A–D:",
+      "1. Dokładnie 4 warianty w tablicy `options` (1 poprawna odpowiedź pod `correctIndex` 0..3 + 3 wiarygodne dystraktory).",
+      "2. Identyczna forma gramatyczna i zbliżona długość wszystkich 4 odpowiedzi — poprawna opcja nie może wyróżniać się długością ani stylem.",
+      "3. Brak słów-pułapek typu 'zawsze', 'nigdy', 'wyłącznie' tylko w błędnych opcjach.",
+      "4. Do każdego pytania dodaj krótkie, konkretne wyjaśnienie (`explanation`).",
+      'Zwróć WYŁĄCZNIE poprawny JSON w schemacie: {"questions":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"..."}]}',
+      "MATERIAŁ ŹRÓDŁOWY:",
+      text.slice(0, 32000)
+    ].join("\n\n");
+
+    if (typeof onToast === "function") onToast("Gemini AI przygotowuje pytania testowe A–D…", "info");
+    const data = await callGeminiWithRetry(prompt, trimmedKey, onToast);
+    const rawList = Array.isArray(data.questions) ? data.questions : [];
+
+    const mapped = rawList
+      .filter((q) => q && q.question && Array.isArray(q.options) && q.options.length === 4)
+      .slice(0, safeCount)
+      .map((q, idx) => {
+        const correctIdx = Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < 4 ? q.correctIndex : 0;
+        const mcqOptions = shuffleOptionsWithAnswer(q.options, correctIdx);
+        const correctText = mcqOptions ? (mcqOptions.find((o) => o.correct)?.text || q.options[correctIdx]) : q.options[correctIdx];
+        return {
+          id: `q-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          question: String(q.question).trim(),
+          mcqOptions,
+          answer: String(correctText).trim(),
+          explanation: String(q.explanation || "").trim()
+        };
+      })
+      .filter((q) => Array.isArray(q.mcqOptions) && q.mcqOptions.length === 4);
+
+    if (!mapped.length) {
+      throw new Error("AI nie zwróciło poprawnych pytań A–D.");
+    }
+    return mapped;
+  }
+
+  /* ===================================================================
+     6. FORMATOWANIE TESTU DO EKSPORTU PLIKU TEKSTOWEGO (.TXT)
+     =================================================================== */
+  function formatQuizAsTxt(quiz) {
+    const letters = ["A", "B", "C", "D"];
+    const lines = [];
+    lines.push(`DIDICI — TEST WIEDZY`);
+    lines.push(`Źródło: ${quiz.sourceTitle || "Materiał"}`);
+    lines.push(`Data utworzenia: ${quiz.createdAt || new Date().toLocaleString("pl-PL")}`);
+    lines.push(`Liczba pytań: ${(quiz.questions || []).length}`);
+    lines.push("=".repeat(60));
+    lines.push("");
+
+    const keyLines = [];
+    (quiz.questions || []).forEach((q, idx) => {
+      const num = idx + 1;
+      lines.push(`${num}. ${q.question}`);
+      let correctLetter = "?";
+      let correctText = q.answer || "";
+      (q.mcqOptions || []).forEach((opt, oi) => {
+        const L = letters[oi] || String(oi + 1);
+        lines.push(`   ${L}) ${opt.text}`);
+        if (opt.correct) {
+          correctLetter = L;
+          correctText = opt.text;
+        }
+      });
+      lines.push("");
+
+      let keyEntry = `${num}. ${correctLetter} — ${correctText}`;
+      if (q.explanation) keyEntry += `\n   Wyjaśnienie: ${q.explanation}`;
+      keyLines.push(keyEntry);
+    });
+
+    lines.push("=".repeat(60));
+    lines.push("KLUCZ ODPOWIEDZI");
+    lines.push("=".repeat(60));
+    lines.push("");
+    lines.push(...keyLines);
+    lines.push("");
+
+    return lines.join("\n");
   }
 
   window.Didici.PdfAI = {
     extractFromFile,
     cleanNoiseLocal,
     cleanNoiseWithAI,
+    buildLocalKnowledgeChunks,
+    chunkKnowledgeText,
     shuffleOptionsWithAnswer,
-    cleanAndGenerateDeck
+    generateQuizWithAI,
+    formatQuizAsTxt
   };
 })();
