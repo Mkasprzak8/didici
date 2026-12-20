@@ -6,7 +6,7 @@
 const STORAGE_KEY_V2 = "didici_alchemist_state_v2";
 const STORAGE_KEY_V1 = "didici_alchemist_state_v1";
 
-const ASSET_BASE_URL = "https://raw.githubusercontent.com/Mkasprzak8/didici/main/";
+const ASSET_BASE_URL = "https://cdn.jsdelivr.net/gh/Mkasprzak8/didici@main/";
 
 const ASSET_CONFIG = {
   background: "background.jpeg",
@@ -556,24 +556,50 @@ function startCollectionAnimator() {
 
 async function initExternalAssets() {
   const load = (key) => new Promise((res) => {
-    const img = new Image(); img.crossOrigin = "anonymous";
-    img.onload = () => res(img); img.onerror = () => res(null);
-    img.src = getAssetUrl(key);
+    const url = getAssetUrl(key);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => res(img);
+    img.onerror = () => {
+      console.warn(`[Didici] Nie udało się wczytać grafiki (${key}): ${url}`);
+      res(null);
+    };
+    img.src = url;
   });
+
   const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
-    load("background"), load("shelf"), load("plant"), load("gem"), load("butterfly"), load("shroom")
+    load("background"),
+    load("shelf"),
+    load("plant"),
+    load("gem"),
+    load("butterfly"),
+    load("shroom")
   ]);
+
   if (bg) assets.bgImg = bg;
   if (shelf) assets.shelfImg = shelf;
+
   [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([k, img]) => {
     if (!img) return;
-    const cols = 3, rows = 2, cw = img.naturalWidth / cols, ch = img.naturalHeight / rows;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
-      cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
-      assets.sprites[k].push(cv);
+    assets.sprites[k] = [];
+    const cols = 3, rows = 2;
+    const cw = img.naturalWidth / cols;
+    const ch = img.naturalHeight / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cv = document.createElement("canvas");
+        cv.width = cw;
+        cv.height = ch;
+        cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
+        assets.sprites[k].push(cv);
+      }
     }
   });
+
+  // Natychmiastowe przerysowanie po załadowaniu grafik z GitHuba
+  if (state.activeTab === "pracownia") renderPracownia();
+  if (state.activeTab === "kolekcja") renderCollectionShelves();
+  if (state.activeTab === "biblioteka") renderLibraryShelves();
 }
 
 /* ===================================================================
