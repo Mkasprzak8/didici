@@ -719,12 +719,6 @@ async function initExternalAssets() {
   if (typeof renderCollectionShelves === "function") renderCollectionShelves();
 }
 
-  // Natychmiastowe przerysowanie po załadowaniu grafik z GitHuba
-  if (state.activeTab === "pracownia") renderPracownia();
-  if (state.activeTab === "kolekcja") renderCollectionShelves();
-  if (state.activeTab === "biblioteka") renderLibraryShelves();
-}
-
 /* ===================================================================
    5. WIDOKI: NAWIGACJA, PRACOWNIA, KOLEKCJA, BIBLIOTEKA, NOTATKI
    =================================================================== */
