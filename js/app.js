@@ -5,6 +5,7 @@
    =================================================================== */
 const STORAGE_KEY_V2 = "didici_alchemist_state_v2";
 const STORAGE_KEY_V1 = "didici_alchemist_state_v1";
+const API_KEY_STORAGE = "didici_gemini_api_key";
 
 const ASSET_BASE_URL = "https://raw.githubusercontent.com/Mkasprzak8/didici/main/";
 
@@ -82,24 +83,20 @@ const PRELOADED_LIBRARY = [
         title: "Zestaw startowy: Pamięć i uwaga",
         format: "TXT",
         isPreloaded: true,
-        sourceUrl: "",
-        settings: { limit: 6, style: "zrozumienie", includeDates: true, includeNames: true },
         lastCleaningReport: {
+          cleanedByAi: false,
           detectedTopic: "Pamięć robocza, uwaga i krzywa zapominania",
-          detectedScope: "Modele pamięci, pojemność 7±2, powtórki rozłożone w czasie",
+          detectedScope: "Modele pamięci, pojemność 7±2, krzywa zapominania, efekt testowania",
           removedItems: [],
-          rawText: "Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968).",
-          cleanText: "Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968)."
+          rawText: "Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968) dzieli pamięć na sensoryczną, krótkotrwałą oraz długotrwałą.\n\nGeorge Miller (1956) wykazał, że pojemność pamięci krótkotrwałej wynosi przeciętnie około 7 ± 2 elementów.\n\nHermann Ebbinghaus (1885) opisał krzywą zapominania — największa utrata informacji zachodzi krótko po nauce.\n\nAktywne odtwarzanie wiedzy wzmacnia ślady pamięciowe skuteczniej niż bierne czytanie.",
+          cleanText: "Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968) dzieli pamięć na sensoryczną, krótkotrwałą oraz długotrwałą.\n\nGeorge Miller (1956) wykazał, że pojemność pamięci krótkotrwałej wynosi przeciętnie około 7 ± 2 elementów.\n\nHermann Ebbinghaus (1885) opisał krzywą zapominania — największa utrata informacji zachodzi krótko po nauce.\n\nAktywne odtwarzanie wiedzy wzmacnia ślady pamięciowe skuteczniej niż bierne czytanie."
         },
-        cards: [
+        chunks: [
           {
             id: "mem-1",
             module: "Moduł 1",
             title: "Model wielomagazynowy pamięci",
             content: "Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968) dzieli pamięć na sensoryczną, krótkotrwałą oraz długotrwałą.",
-            question: "Na jakie trzy główne magazyny dzieli pamięć model Atkinsona i Shiffrina (1968)?",
-            answer: "Na pamięć sensoryczną, krótkotrwałą i długotrwałą.",
-            explanation: "Każdy magazyn różni się pojemnością i czasem przechowywania.",
             mastered: false
           },
           {
@@ -107,9 +104,6 @@ const PRELOADED_LIBRARY = [
             module: "Moduł 1",
             title: "Pojemność pamięci krótkotrwałej",
             content: "George Miller (1956) wykazał, że pojemność pamięci krótkotrwałej wynosi przeciętnie około 7 ± 2 elementów.",
-            question: "W którym roku George Miller opublikował zasadę dotyczącą pojemności 7 ± 2 elementów?",
-            answer: "1956",
-            explanation: "Grupowanie danych (chunking) omija to ograniczenie.",
             mastered: false
           },
           {
@@ -117,9 +111,6 @@ const PRELOADED_LIBRARY = [
             module: "Moduł 1",
             title: "Krzywa zapominania",
             content: "Hermann Ebbinghaus (1885) opisał krzywą zapominania — największa utrata informacji zachodzi krótko po nauce.",
-            question: "Kto opisał krzywą zapominania pokazującą gwałtowną utratę materiału krótko po nauce?",
-            answer: "Hermann Ebbinghaus",
-            explanation: "Powtórki rozłożone w czasie wydłużają trwałość śladu.",
             mastered: false
           },
           {
@@ -127,9 +118,6 @@ const PRELOADED_LIBRARY = [
             module: "Moduł 1",
             title: "Efekt testowania",
             content: "Aktywne odtwarzanie wiedzy wzmacnia ślady pamięciowe skuteczniej niż bierne czytanie.",
-            question: "Dlaczego aktywne odtwarzanie wiedzy daje lepsze efekty niż ponowne czytanie notatek?",
-            answer: "Ponieważ wysiłek przywołania informacji wzmacnia połączenia i ujawnia luki.",
-            explanation: "Samo czytanie daje złudzenie znajomości tekstu.",
             mastered: false
           }
         ]
@@ -153,21 +141,18 @@ const EXAMPLE_LECTURE_TEXT = [
 const assets = {
   bgImg: null,
   shelfImg: null,
-  bookFrontTiles: [],
-  bookSpineTiles: [],
   sprites: { plant: [], gem: [], butterfly: [], shroom: [] }
 };
 
 function createDefaultState() {
   return {
-    version: 2,
+    version: 3,
     activeTab: "pracownia",
     activeShelfId: "plant",
     activeBookId: "preload-pamiec-uwaga",
     stars: 0,
     streak: 0,
-    quizMode: "mcq",
-    bookViewMode: "front",
+    studyMode: "nauka", // "nauka" | "fiszki"
     soundEnabled: true,
     ambientMode: "off",
     ambientVolume: 0.35,
@@ -176,20 +161,21 @@ function createDefaultState() {
     notes: [],
     userShelves: [],
     preloadedOverrides: {},
-    lastCleaningReport: null,
+    savedQuizzes: [], // [{ id, sourceType: "book"|"notebook", sourceId, sourceTitle, createdAt, settings, questions }]
     session: {
-      view: "start",
+      view: "start", // "start" | "phase1" | "phase2" | "reward"
       bookId: null,
       shelfId: "plant",
-      cards: [],
+      chunks: [],
       readIndex: 0,
       readCompleted: [],
+      flashcardContentRevealed: false,
+      activeQuiz: null,
       quizQueue: [],
       quizDoneCount: 0,
       quizTotalCount: 0,
       quizMistakes: 0,
       currentFeedback: null,
-      flashcardRevealed: false,
       pendingReward: null
     }
   };
@@ -199,16 +185,12 @@ let state = createDefaultState();
 let currentCleaningDraft = null;
 let currentCleanPreviewTab = "clean";
 let currentPreviewBookId = null;
-let currentPreviewCleanTab = "clean";
-let outlineSearchQuery = "";
-let outlineFilterStatus = "all";
-let outlineRevealState = {};
+let currentQuizModalContext = { sourceType: "book", sourceId: null, sourceTitle: "" };
 let chargeTimerId = null;
 let phase1Charging = false;
 let workshopRafId = null;
 let collectionAnimTimerId = null;
 let collectionFrame = 0;
-let openInspectionSpecimenId = null;
 let activeDialogResolver = null;
 let workshopStarsSeed = generateStarsSeed(60);
 
@@ -217,18 +199,43 @@ function generateStarsSeed(count) {
   let seed = 4219;
   const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   for (let i = 0; i < count; i++) {
-    list.push({ rx: 0.08 + rand() * 0.84, ry: 0.08 + rand() * 0.72, size: rand() > 0.7 ? 2.6 : 1.7, phase: rand() * Math.PI * 2, warm: rand() > 0.65 });
+    list.push({ rx: 0.08 + rand() * 0.84, ry: 0.08 + rand() * 0.72, size: rand() > 0.7 ? 2.6 : 1.7, phase: rand() * Math.PI * 2 });
   }
   return list;
+}
+
+function normalizeBookChunks(book) {
+  if (Array.isArray(book.chunks) && book.chunks.length) return book.chunks;
+  if (Array.isArray(book.cards) && book.cards.length) {
+    return book.cards.map((c, idx) => ({
+      id: c.id || `chunk-mig-${idx}`,
+      module: c.module || `Moduł ${Math.floor(idx / 5) + 1}`,
+      title: c.title || `Zagadnienie ${idx + 1}`,
+      content: c.content || c.answer || "",
+      mastered: !!c.mastered
+    }));
+  }
+  return [];
 }
 
 function loadStateFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_V2) || localStorage.getItem(STORAGE_KEY_V1);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") {
-      state = { ...createDefaultState(), ...parsed, version: 2, session: createDefaultState().session };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        state = {
+          ...createDefaultState(),
+          ...parsed,
+          version: 3,
+          savedQuizzes: Array.isArray(parsed.savedQuizzes) ? parsed.savedQuizzes : [],
+          session: createDefaultState().session
+        };
+      }
+    }
+    const dedicatedKey = localStorage.getItem(API_KEY_STORAGE);
+    if (dedicatedKey && !state.geminiApiKey) {
+      state.geminiApiKey = dedicatedKey;
     }
   } catch (_) {}
 }
@@ -237,11 +244,16 @@ function saveStateToStorage() {
   try {
     const { session, ...rest } = state;
     localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(rest));
+    if (state.geminiApiKey) {
+      localStorage.setItem(API_KEY_STORAGE, state.geminiApiKey);
+    } else {
+      localStorage.removeItem(API_KEY_STORAGE);
+    }
   } catch (_) {}
 }
 
 const AudioEngine = {
-  ctx: null, ambientGain: null, ambientSource: null, crackleTimer: null,
+  ctx: null, ambientGain: null, ambientSource: null,
   ensureCtx() {
     try {
       if (!this.ctx) {
@@ -292,7 +304,6 @@ const AudioEngine = {
   feather() { this.playTone(784, 0.14, "sine", 0.05, 1046); },
   rewardChord() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.playTone(f, 0.65, "triangle", 0.06, f * 1.005, i * 0.085)); },
   stopAmbient() {
-    clearInterval(this.crackleTimer); this.crackleTimer = null;
     try { this.ambientSource?.stop(); } catch (_) {}
     this.ambientSource = null; this.ambientGain = null;
   },
@@ -323,7 +334,7 @@ const AudioEngine = {
 };
 
 /* ===================================================================
-   3. POMOCNIKI DANYCH, UI, TOASTY I DIALOGI
+   3. POMOCNIKI DANYCH, UI, TOASTY, DIALOGI I EKSPORT TXT
    =================================================================== */
 function escapeHtml(str) {
   return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -334,16 +345,23 @@ function getAllShelves() {
     ...sh,
     books: sh.books.map((b) => {
       const ov = state.preloadedOverrides[b.id] || {};
+      const chunks = normalizeBookChunks({ ...b, ...ov });
       return {
         ...b,
         title: ov.title || b.title,
-        cards: (ov.cards || b.cards || []).map((c) => ({ ...c, mastered: ov.masteredMap?.[c.id] ?? !!c.mastered })),
+        chunks,
         lastCleaningReport: ov.lastCleaningReport || b.lastCleaningReport || null
       };
     })
   }));
   state.userShelves.forEach((sh) => {
-    if (!merged.some((m) => m.id === sh.id)) merged.push({ ...sh, isPreloaded: false, books: sh.books || [] });
+    if (!merged.some((m) => m.id === sh.id)) {
+      merged.push({
+        ...sh,
+        isPreloaded: false,
+        books: (sh.books || []).map((b) => ({ ...b, chunks: normalizeBookChunks(b) }))
+      });
+    }
   });
   return merged;
 }
@@ -363,6 +381,20 @@ function ensureActiveBookValid() {
   }
 }
 
+function getQuizzesForSource(sourceType, sourceId) {
+  return (state.savedQuizzes || []).filter((q) => q.sourceType === sourceType && q.sourceId === sourceId);
+}
+
+function getBookCleanSourceText(book) {
+  if (!book) return "";
+  if (book.lastCleaningReport?.cleanText) return book.lastCleaningReport.cleanText;
+  return (book.chunks || []).map((c) => `${c.title}: ${c.content}`).join("\n\n");
+}
+
+function getNotebookSourceText() {
+  return (state.notes || []).map((n) => `${n.title}\n${n.content}`).join("\n\n");
+}
+
 function showToast(message, type = "info") {
   const box = document.getElementById("toastContainer");
   if (!box) return;
@@ -376,7 +408,46 @@ function showToast(message, type = "info") {
   el.className = `toast-item rounded-xl border px-3.5 py-2.5 shadow-2xl text-xs sm:text-sm font-medium ${styles[type] || styles.info}`;
   el.textContent = message;
   box.appendChild(el);
-  setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 260); }, 3400);
+  setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 260); }, 3600);
+}
+
+function promptMissingApiKey() {
+  showToast("Brak klucza Gemini API — kliknij przycisk „api” w górnym pasku i wklej swój klucz.", "warning");
+  const btn = document.getElementById("apiMenuBtn");
+  const bar = document.getElementById("apiKeyBar");
+  if (btn) {
+    btn.classList.remove("api-pulse");
+    void btn.offsetWidth;
+    btn.classList.add("api-pulse");
+  }
+  if (bar && bar.classList.contains("hidden")) {
+    bar.classList.remove("hidden");
+    btn?.classList.add("is-open");
+    document.getElementById("globalApiKeyInput")?.focus();
+  }
+}
+
+function exportQuizToTxt(quiz) {
+  if (!quiz || !window.Didici?.PdfAI?.formatQuizAsTxt) {
+    showToast("Nie udało się wyeksportować testu.", "error");
+    return;
+  }
+  const txt = window.Didici.PdfAI.formatQuizAsTxt(quiz);
+  const blob = new Blob(["\uFEFF" + txt], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const safeName = String(quiz.sourceTitle || "test-didici")
+    .toLowerCase()
+    .replace(/[^a-z0-9ąćęłńóśźż_-]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "test-didici";
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${safeName}-test.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("Pobrano plik testu (.txt).", "success");
 }
 
 function openDialogModal({ title, message, showInput = false, defaultValue = "", confirmLabel = "Zatwierdź", danger = false }) {
@@ -437,7 +508,7 @@ async function safeCopyToClipboard(text) {
 }
 
 /* ===================================================================
-   4. SPRITY I CANVAS 16:9
+   4. SPRITY, USUWANIE RÓŻOWEGO TŁA I CANVAS 16:9
    =================================================================== */
 function drawProceduralSpecimen(ctx, sp, size, frame) {
   const p = size / 16, bob = frame % 2 === 1 ? -0.5 : 0;
@@ -487,7 +558,8 @@ function getCurrentGrowthStage() {
     return r >= 0.75 ? 4 : r >= 0.45 ? 3 : 2;
   }
   if (state.session.view === "phase1") {
-    return state.session.readCompleted.length / Math.max(1, state.session.cards.length) >= 0.6 ? 2 : 1;
+    const r = state.session.readCompleted.length / Math.max(1, state.session.chunks.length);
+    return r >= 0.75 ? 4 : r >= 0.45 ? 3 : r >= 0.2 ? 2 : 1;
   }
   return 1;
 }
@@ -563,30 +635,18 @@ function removeSpriteBackground(canvas) {
   const imgData = ctx.getImageData(0, 0, w, h);
   const data = imgData.data;
 
-  // Próbkowanie koloru tła z 4 narożników kafelka
-  const corners = [
-    0,
-    (w - 1) * 4,
-    (h - 1) * w * 4,
-    ((h - 1) * w + (w - 1)) * 4
-  ];
+  const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + (w - 1)) * 4];
   let bgR = 0, bgG = 0, bgB = 0;
-  corners.forEach((idx) => {
-    bgR += data[idx];
-    bgG += data[idx + 1];
-    bgB += data[idx + 2];
-  });
+  corners.forEach((idx) => { bgR += data[idx]; bgG += data[idx + 1]; bgB += data[idx + 2]; });
   bgR /= 4; bgG /= 4; bgB /= 4;
 
   const isBgColor = (r, g, b) => {
     const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
     if (dist < 145) return true;
-    // Zapas na artefakty JPEG w odcieniach magenty
     if (r > 150 && b > 140 && g < 120 && (r - g) > 50 && (b - g) > 45) return true;
     return false;
   };
 
-  // 1. Flood-fill od wszystkich 4 krawędzi kafelka
   const visited = new Uint8Array(w * h);
   const queue = new Int32Array(w * h);
   let head = 0, tail = 0;
@@ -601,52 +661,34 @@ function removeSpriteBackground(canvas) {
     queue[tail++] = p;
   };
 
-  for (let x = 0; x < w; x++) {
-    enqueue(x, 0);
-    enqueue(x, h - 1);
-  }
-  for (let y = 0; y < h; y++) {
-    enqueue(0, y);
-    enqueue(w - 1, y);
-  }
+  for (let x = 0; x < w; x++) { enqueue(x, 0); enqueue(x, h - 1); }
+  for (let y = 0; y < h; y++) { enqueue(0, y); enqueue(w - 1, y); }
 
   while (head < tail) {
     const p = queue[head++];
     const x = p % w;
     const y = (p / w) | 0;
     data[p * 4 + 3] = 0;
-
-    enqueue(x + 1, y);
-    enqueue(x - 1, y);
-    enqueue(x, y + 1);
-    enqueue(x, y - 1);
+    enqueue(x + 1, y); enqueue(x - 1, y); enqueue(x, y + 1); enqueue(x, y - 1);
   }
 
-  // 2. Zamknięte oczka czystej magenty wewnątrz obiektu (np. między liśćmi)
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] === 0) continue;
     const r = data[i], g = data[i + 1], b = data[i + 2];
-    if (r > 210 && b > 190 && g < 75) {
-      data[i + 3] = 0;
-    }
+    if (r > 210 && b > 190 && g < 75) data[i + 3] = 0;
   }
 
-  // 3. Usunięcie 1-pikselowej różowej poświaty (despill) na styku z tłem
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const p = y * w + x;
       const i = p * 4;
       if (data[i + 3] === 0) continue;
       const nearTransparent =
-        data[(p - 1) * 4 + 3] === 0 ||
-        data[(p + 1) * 4 + 3] === 0 ||
-        data[(p - w) * 4 + 3] === 0 ||
-        data[(p + w) * 4 + 3] === 0;
+        data[(p - 1) * 4 + 3] === 0 || data[(p + 1) * 4 + 3] === 0 ||
+        data[(p - w) * 4 + 3] === 0 || data[(p + w) * 4 + 3] === 0;
       if (nearTransparent) {
         const r = data[i], g = data[i + 1], b = data[i + 2];
-        if (r > g + 25 && b > g + 20) {
-          data[i + 3] = 0;
-        }
+        if (r > g + 25 && b > g + 20) data[i + 3] = 0;
       }
     }
   }
@@ -656,72 +698,66 @@ function removeSpriteBackground(canvas) {
 }
 
 async function initExternalAssets() {
-  const loadFile = (keys) => new Promise((res) => {
-    const file = keys.map((k) => ASSET_CONFIG[k]).find(Boolean);
-    if (!file) return res(null);
-    const url = file.startsWith("http") ? file : encodeURI(ASSET_BASE_URL + file);
+  const loadFile = (key) => new Promise((res) => {
+    const url = getAssetUrl(key);
+    if (!url) return res(null);
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => res(img);
-    img.onerror = () => {
-      console.warn(`[Didici] Błąd ładowania grafiki (${keys[0]}): ${url}`);
-      res(null);
-    };
+    img.onerror = () => res(null);
     img.src = url;
   });
 
   const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
-    loadFile(["background", "workshopBg"]),
-    loadFile(["shelf", "shelfBg"]),
-    loadFile(["plant", "plants"]),
-    loadFile(["gem", "minerals"]),
-    loadFile(["butterfly", "butterflies"]),
-    loadFile(["shroom", "mushrooms"])
+    loadFile("background"), loadFile("shelf"), loadFile("plant"),
+    loadFile("gem"), loadFile("butterfly"), loadFile("shroom")
   ]);
 
   if (bg) assets.bgImg = bg;
   if (shelf) assets.shelfImg = shelf;
 
-  const spriteGroups = [
-    [["plant", "plants"], plant],
-    [["gem", "minerals"], gem],
-    [["butterfly", "butterflies"], butterfly],
-    [["shroom", "mushrooms"], shroom]
-  ];
-
-  spriteGroups.forEach(([aliases, img]) => {
+  [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([key, img]) => {
     if (!img || !img.naturalWidth) return;
     const cols = 3, rows = 2;
     const cw = Math.floor(img.naturalWidth / cols);
     const ch = Math.floor(img.naturalHeight / rows);
     const slices = [];
-
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cv = document.createElement("canvas");
-        cv.width = cw;
-        cv.height = ch;
+        cv.width = cw; cv.height = ch;
         cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
         removeSpriteBackground(cv);
         slices.push(cv);
       }
     }
-
-    aliases.forEach((key) => {
-      assets.sprites[key] = slices;
-      if (typeof loadedSprites !== "undefined") loadedSprites[key] = slices;
-    });
+    assets.sprites[key] = slices;
   });
 
-  // Bezwarunkowe odświeżenie kafelków i widoków zaraz po pobraniu grafik
-  if (typeof renderStartShelfTiles === "function") renderStartShelfTiles();
-  if (typeof renderPracownia === "function") renderPracownia();
-  if (typeof renderCollectionShelves === "function") renderCollectionShelves();
+  renderStartShelfTiles();
+  renderPracownia();
+  if (state.activeTab === "kolekcja") renderCollectionShelves();
 }
 
 /* ===================================================================
-   5. WIDOKI: NAWIGACJA, PRACOWNIA, KOLEKCJA, BIBLIOTEKA, NOTATKI
+   5. GLOBALNY PASEK KLUCZA API I NAWIGACJA
    =================================================================== */
+function updateApiKeyUI() {
+  const hasKey = Boolean(String(state.geminiApiKey || "").trim());
+  const btn = document.getElementById("apiMenuBtn");
+  const dot = document.getElementById("apiStatusDot");
+  const inp = document.getElementById("globalApiKeyInput");
+  const statusEl = document.getElementById("apiKeyStatusText");
+
+  if (btn) btn.classList.toggle("has-key", hasKey);
+  if (dot) dot.classList.toggle("is-active", hasKey);
+  if (inp && document.activeElement !== inp) inp.value = state.geminiApiKey || "";
+  if (statusEl) {
+    statusEl.textContent = hasKey ? "Klucz API zapisany i gotowy" : "Brak zapisanego klucza";
+    statusEl.className = hasKey ? "text-[11px] text-[#8be09b]" : "text-[11px] text-[#cbb48c]";
+  }
+}
+
 function updateHeaderCountersAndTabs() {
   document.getElementById("navCollectionCount").textContent = `${Object.keys(state.discovered).length}/24`;
   document.getElementById("navNotesCount").textContent = `${state.notes.length}`;
@@ -730,6 +766,7 @@ function updateHeaderCountersAndTabs() {
   document.getElementById("viewKolekcja").classList.toggle("hidden", state.activeTab !== "kolekcja");
   document.getElementById("viewBiblioteka").classList.toggle("hidden", state.activeTab !== "biblioteka");
   document.getElementById("viewNotatki").classList.toggle("hidden", state.activeTab !== "notatki");
+  updateApiKeyUI();
   updateSoundPopoverUI();
 }
 
@@ -757,6 +794,9 @@ function switchTab(tabName) {
   saveStateToStorage();
 }
 
+/* ===================================================================
+   6. PRACOWNIA: START, NAUKA / FISZKI, QUIZ I PODWÓJNE NAGRODY
+   =================================================================== */
 function renderStartDeckSelect() {
   ensureActiveBookValid();
   const sel = document.getElementById("startDeckSelect");
@@ -766,7 +806,7 @@ function renderStartDeckSelect() {
     const grp = document.createElement("optgroup"); grp.label = sh.name;
     sh.books.forEach((b) => {
       const opt = document.createElement("option");
-      opt.value = b.id; opt.textContent = `${b.title} (${b.cards.length} kart)`;
+      opt.value = b.id; opt.textContent = `${b.title} (${b.chunks.length} fragmentów)`;
       opt.selected = b.id === state.activeBookId;
       grp.appendChild(opt);
     });
@@ -776,6 +816,7 @@ function renderStartDeckSelect() {
 
 function renderStartShelfTiles() {
   const box = document.getElementById("startShelfTiles");
+  if (!box) return;
   box.innerHTML = "";
   SHELF_ORDER.forEach((cat) => {
     const meta = SHELF_META[cat];
@@ -800,145 +841,243 @@ function renderPracownia() {
   document.getElementById("pillStars").textContent = `★ ${state.stars}`;
   document.getElementById("pillStage").textContent = `${SHELF_META[state.activeShelfId].name} • ${getCurrentGrowthStage()}/4`;
   if (v === "start") { renderStartDeckSelect(); renderStartShelfTiles(); }
-  if (v === "phase1") renderPhase1Card();
+  if (v === "phase1") renderStudyChunkCard();
   if (v === "phase2") renderPhase2Step();
   if (v === "reward") renderRewardCard();
 }
 
-function launchSession(bookId, startAtPhase2 = false) {
+function launchStudySession(bookId) {
   const found = findBookById(bookId || state.activeBookId);
-  if (!found || !found.book.cards?.length) { showToast("Wybierz księgę z kartami.", "warning"); return; }
-  const hasMcq = found.book.cards.some((c) => Array.isArray(c.mcqOptions) && c.mcqOptions.length === 4);
-  if (startAtPhase2 && !hasMcq && !state.geminiApiKey) state.quizMode = "flashcard";
-
+  if (!found || !found.book.chunks?.length) {
+    showToast("Wybierz księgę zawierającą fragmenty wiedzy.", "warning");
+    return;
+  }
   state.activeBookId = found.book.id;
   state.activeTab = "pracownia";
   state.session = {
-    view: startAtPhase2 ? "phase2" : "phase1",
+    ...createDefaultState().session,
+    view: "phase1",
     bookId: found.book.id,
     shelfId: state.activeShelfId,
-    cards: found.book.cards,
+    chunks: found.book.chunks,
     readIndex: 0,
     readCompleted: [],
-    quizQueue: found.book.cards.map((c) => ({ card: c, isRetry: false })),
-    quizDoneCount: 0,
-    quizTotalCount: found.book.cards.length,
-    quizMistakes: 0,
-    currentFeedback: null,
-    flashcardRevealed: false,
-    pendingReward: null
+    flashcardContentRevealed: false
   };
+  updateHeaderCountersAndTabs();
+  renderPracownia();
+  saveStateToStorage();
+}
+
+function launchSavedQuizSession(quiz) {
+  if (!quiz || !Array.isArray(quiz.questions) || !quiz.questions.length) {
+    showToast("Ten test nie zawiera pytań.", "warning");
+    return;
+  }
+  state.activeTab = "pracownia";
+  state.session = {
+    ...createDefaultState().session,
+    view: "phase2",
+    bookId: quiz.sourceType === "book" ? quiz.sourceId : null,
+    shelfId: state.activeShelfId,
+    activeQuiz: quiz,
+    quizQueue: quiz.questions.map((q) => ({ questionObj: q, isRetry: false })),
+    quizDoneCount: 0,
+    quizTotalCount: quiz.questions.length,
+    quizMistakes: 0,
+    currentFeedback: null
+  };
+  document.getElementById("quizConfigModal").classList.add("hidden");
   updateHeaderCountersAndTabs();
   renderPracownia();
 }
 
-function renderPhase1Card() {
-  const s = state.session, card = s.cards[s.readIndex];
-  if (!card) return;
-  document.getElementById("phase1Counter").textContent = `${s.readIndex + 1} / ${s.cards.length}`;
-  document.getElementById("phase1CardTitle").textContent = card.title;
-  document.getElementById("phase1CardBody").textContent = card.content || card.answer;
-  const pct = Math.round((s.readCompleted.length / s.cards.length) * 100);
+function renderStudyChunkCard() {
+  const s = state.session;
+  const chunk = s.chunks[s.readIndex];
+  if (!chunk) return;
+
+  const found = findBookById(s.bookId);
+  document.getElementById("phase1BookTitle").textContent = found ? found.book.title : "Księga";
+  document.getElementById("phase1Counter").textContent = `${s.readIndex + 1} / ${s.chunks.length}`;
+  document.getElementById("phase1CardTitle").textContent = chunk.title;
+
+  // Przełącznik trybu Nauka / Fiszki
+  document.getElementById("studyModeNaukaBtn").classList.toggle("is-active", state.studyMode === "nauka");
+  document.getElementById("studyModeFiszkiBtn").classList.toggle("is-active", state.studyMode === "fiszki");
+
+  const bodyBox = document.getElementById("phase1CardBodyBox");
+  const bodyEl = document.getElementById("phase1CardBody");
+  const hintEl = document.getElementById("phase1FlashcardHint");
+
+  bodyEl.textContent = chunk.content;
+
+  if (state.studyMode === "fiszki") {
+    if (s.flashcardContentRevealed) {
+      bodyBox.className = "flashcard-body-box is-revealed-fc magic-ink";
+      bodyEl.classList.remove("hidden");
+      hintEl.classList.add("hidden");
+    } else {
+      bodyBox.className = "flashcard-body-box is-masked";
+      bodyEl.classList.add("hidden");
+      hintEl.classList.remove("hidden");
+    }
+  } else {
+    bodyBox.className = "flashcard-body-box";
+    bodyEl.classList.remove("hidden");
+    hintEl.classList.add("hidden");
+  }
+
+  // Złote Pióro — stan przypięcia do Notatek
+  const featherBtn = document.getElementById("goldenFeatherBtn");
+  const isSaved = state.notes.some((n) => n.chunkId === chunk.id);
+  featherBtn.textContent = isSaved ? "✓ Zapisano w notatkach" : "🪶 Zapisz do notatek";
+
+  // Pasek postępu
+  const pct = Math.round((s.readCompleted.length / Math.max(1, s.chunks.length)) * 100);
   document.getElementById("phase1EssencePct").textContent = `${pct}%`;
   document.getElementById("phase1ProgressBar").style.width = `${pct}%`;
-  const allDone = s.readCompleted.length >= s.cards.length;
+
+  const prevBtn = document.getElementById("phase1PrevBtn");
+  prevBtn.disabled = s.readIndex <= 0;
+
+  const allDone = s.readCompleted.length >= s.chunks.length;
   document.getElementById("phase1DidiciBtn").classList.toggle("hidden", allDone);
-  document.getElementById("startTransmutationBtn").classList.toggle("hidden", !allDone);
+  document.getElementById("finishStudyRewardBtn").classList.toggle("hidden", !allDone);
+
   if (!allDone) {
     const btn = document.getElementById("phase1DidiciBtn");
-    clearTimeout(chargeTimerId); phase1Charging = true; btn.disabled = true; btn.classList.remove("is-charging");
-    void btn.offsetWidth; btn.classList.add("is-charging");
-    chargeTimerId = setTimeout(() => { phase1Charging = false; btn.disabled = false; btn.classList.remove("is-charging"); }, 1000);
+    clearTimeout(chargeTimerId);
+    phase1Charging = true;
+    btn.disabled = true;
+    btn.classList.add("is-charging");
+    chargeTimerId = setTimeout(() => {
+      phase1Charging = false;
+      btn.disabled = false;
+      btn.classList.remove("is-charging");
+    }, 850);
   }
-}
-
-function buildMcqOptions(card, allCards) {
-  if (Array.isArray(card.mcqOptions) && card.mcqOptions.length === 4) {
-    const shuffled = window.Didici?.PdfAI?.shuffleOptionsWithAnswer(
-      card.mcqOptions.map((o) => o.text),
-      card.mcqOptions.findIndex((o) => o.correct)
-    );
-    if (shuffled) return shuffled;
-  }
-  const pool = [...new Set(allCards.filter((c) => c.id !== card.id && c.answer).map((c) => c.answer))].sort(() => Math.random() - 0.5).slice(0, 3);
-  while (pool.length < 3) pool.push("Dotyczy innego zagadnienia z kursu.");
-  return [{ text: card.answer, correct: true }, ...pool.map((t) => ({ text: t, correct: false }))].sort(() => Math.random() - 0.5);
 }
 
 function renderPhase2Step() {
   const s = state.session;
+  const quiz = s.activeQuiz;
+  document.getElementById("phase2QuizTitle").textContent = quiz ? quiz.sourceTitle : "Test";
   document.getElementById("phase2Counter").textContent = `${s.quizDoneCount} / ${s.quizTotalCount}`;
   document.getElementById("phase2ProgressBar").style.width = `${Math.round((s.quizDoneCount / Math.max(1, s.quizTotalCount)) * 100)}%`;
+
   const entry = s.quizQueue[0];
-  if (!entry) { finishTransmutationSession(); return; }
-  const card = entry.card;
-  document.getElementById("phase2QuestionText").textContent = card.question || card.title;
-  const mcqBox = document.getElementById("phase2McqContainer"), fcBox = document.getElementById("phase2FlashcardContainer"), fbBox = document.getElementById("phase2FeedbackBox");
-  if (s.currentFeedback) {
-    mcqBox.classList.add("hidden"); fcBox.classList.add("hidden"); fbBox.classList.remove("hidden");
-    document.getElementById("phase2FeedbackTitle").textContent = s.currentFeedback.correct ? "Esencja utrwalona!" : "Puf! Wrócimy do tego pytania.";
-    document.getElementById("phase2FeedbackAnswer").textContent = `Poprawna odpowiedź: ${card.answer}`;
-    document.getElementById("phase2FeedbackExplain").textContent = card.explanation || "";
+  if (!entry) {
+    finishSessionReward({
+      sourceType: quiz?.sourceType === "notebook" ? "Test z Notatnika ukończony" : "Test z księgi ukończony",
+      deckTitle: quiz?.sourceTitle || "Test",
+      flawless: s.quizMistakes === 0
+    });
     return;
   }
-  fbBox.classList.add("hidden");
-  if (state.quizMode === "mcq") {
-    mcqBox.classList.remove("hidden"); fcBox.classList.add("hidden"); mcqBox.innerHTML = "";
-    const opts = buildMcqOptions(card, s.cards);
-    ["A", "B", "C", "D"].forEach((L, i) => {
-      const opt = opts[i]; if (!opt) return;
-      const btn = document.createElement("button"); btn.type = "button";
-      btn.className = "w-full text-left flex items-start gap-3 p-3 rounded-xl border border-[#b4905a]/70 bg-[#fbf4e4] text-[#2c1d11] cursor-pointer";
-      btn.innerHTML = `<span class="w-7 h-7 rounded-lg bg-[#5b3d24] text-[#ffeaad] font-bold text-xs flex items-center justify-center shrink-0">${L}</span><span class="font-reading !text-[15.5px]">${escapeHtml(opt.text)}</span>`;
-      btn.addEventListener("click", () => {
-        if (opt.correct) { AudioEngine.drop(); state.streak += 1; s.currentFeedback = { correct: true }; }
-        else { AudioEngine.puff(); launchPuffCloud(btn); state.streak = 0; s.quizMistakes += 1; s.currentFeedback = { correct: false }; }
-        renderPhase2Step();
-      });
-      mcqBox.appendChild(btn);
-    });
-  } else {
-    mcqBox.classList.add("hidden"); fcBox.classList.remove("hidden");
-    document.getElementById("revealFlashcardBtn").classList.toggle("hidden", s.flashcardRevealed);
-    document.getElementById("flashcardAnswerBox").classList.toggle("hidden", !s.flashcardRevealed);
-    document.getElementById("flashcardAnswerText").textContent = card.answer || "";
-    document.getElementById("flashcardExplanationText").textContent = card.explanation || "";
+
+  const q = entry.questionObj;
+  document.getElementById("phase2QuestionText").textContent = q.question;
+
+  const mcqBox = document.getElementById("phase2McqContainer");
+  const fbBox = document.getElementById("phase2FeedbackBox");
+
+  if (s.currentFeedback) {
+    mcqBox.classList.add("hidden");
+    fbBox.classList.remove("hidden");
+    document.getElementById("phase2FeedbackTitle").textContent = s.currentFeedback.correct
+      ? "Esencja utrwalona!"
+      : "Puf! Wrócimy do tego pytania.";
+    document.getElementById("phase2FeedbackAnswer").textContent = `Poprawna odpowiedź: ${q.answer}`;
+    document.getElementById("phase2FeedbackExplain").textContent = q.explanation || "";
+    return;
   }
+
+  fbBox.classList.add("hidden");
+  mcqBox.classList.remove("hidden");
+  mcqBox.innerHTML = "";
+
+  const opts = q.mcqOptions || [];
+  ["A", "B", "C", "D"].forEach((L, i) => {
+    const opt = opts[i];
+    if (!opt) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "w-full text-left flex items-start gap-3 p-3 rounded-xl border border-[#b4905a]/70 bg-[#fbf4e4] text-[#2c1d11] cursor-pointer hover:border-[#8f5e20]";
+    btn.innerHTML = `<span class="w-7 h-7 rounded-lg bg-[#5b3d24] text-[#ffeaad] font-bold text-xs flex items-center justify-center shrink-0">${L}</span><span class="font-reading !text-[15.5px]">${escapeHtml(opt.text)}</span>`;
+    btn.addEventListener("click", () => {
+      if (opt.correct) {
+        AudioEngine.drop();
+        state.streak += 1;
+        s.currentFeedback = { correct: true };
+      } else {
+        AudioEngine.puff();
+        launchPuffCloud(btn);
+        state.streak = 0;
+        s.quizMistakes += 1;
+        s.currentFeedback = { correct: false };
+      }
+      renderPhase2Step();
+    });
+    mcqBox.appendChild(btn);
+  });
 }
 
-function finishTransmutationSession() {
-  const s = state.session, specimen = getNextSpecimenForShelf(s.shelfId), found = findBookById(s.bookId);
+function finishSessionReward({ sourceType, deckTitle, flawless }) {
+  const s = state.session;
+  const specimen = getNextSpecimenForShelf(s.shelfId);
+  const isRare = Boolean(flawless || Math.random() < 0.2);
+
   state.stars += 1;
-  s.pendingReward = { specimen, isRare: s.quizMistakes === 0 || Math.random() < 0.15, flawless: s.quizMistakes === 0, deckTitle: found?.book.title || "Księga" };
+  state.discovered[specimen.id] = {
+    date: new Date().toLocaleDateString("pl-PL"),
+    deckTitle: deckTitle || "Sesja nauki",
+    isRare
+  };
+
+  s.pendingReward = {
+    specimen,
+    isRare,
+    sourceType: sourceType || "Sesja ukończona",
+    deckTitle: deckTitle || "Księga"
+  };
   s.view = "reward";
+
   AudioEngine.rewardChord();
   saveStateToStorage();
+  updateHeaderCountersAndTabs();
   renderPracownia();
 }
 
 function renderRewardCard() {
-  const rew = state.session.pendingReward; if (!rew) return;
+  const rew = state.session.pendingReward;
+  if (!rew) return;
+  document.getElementById("rewardSourceBadge").textContent = rew.sourceType;
   document.getElementById("rewardSpecimenName").textContent = rew.specimen.name;
   document.getElementById("rewardSpecimenDesc").textContent = rew.specimen.desc;
   drawSpecimenSprite(document.getElementById("rewardSpecimenCanvas"), rew.specimen, collectionFrame, false, rew.isRare);
 }
 
 function placeRewardOnShelf(goToCollection) {
-  const rew = state.session.pendingReward;
-  if (rew) {
-    state.discovered[rew.specimen.id] = { date: new Date().toLocaleDateString("pl-PL"), deckTitle: rew.deckTitle, isRare: rew.isRare };
-    AudioEngine.woodThud();
-  }
-  state.session.pendingReward = null; state.session.view = "start";
-  updateHeaderCountersAndTabs(); saveStateToStorage();
-  if (goToCollection) switchTab("kolekcja"); else renderPracownia();
+  AudioEngine.woodThud();
+  state.session.pendingReward = null;
+  state.session.view = "start";
+  updateHeaderCountersAndTabs();
+  saveStateToStorage();
+  if (goToCollection) switchTab("kolekcja");
+  else renderPracownia();
 }
 
+/* ===================================================================
+   7. KOLEKCJA, BIBLIOTEKA (IKONA KSIĄŻKI I ?), MODALE I NOTATKI
+   =================================================================== */
 function renderCollectionShelves() {
-  const grid = document.getElementById("collectionShelvesGrid"); grid.innerHTML = "";
+  const grid = document.getElementById("collectionShelvesGrid");
+  grid.innerHTML = "";
   const list = Object.values(state.discovered);
   document.getElementById("collectionTotalBadge").textContent = `Odkryto: ${list.length} / 24`;
   document.getElementById("collectionRareBadge").textContent = `Rzadkie: ${list.filter((d) => d.isRare).length}`;
+
   SHELF_ORDER.forEach((cat) => {
     const meta = SHELF_META[cat], items = SPECIMEN_CATALOG.filter((s) => s.category === cat);
     const sec = document.createElement("div"); sec.className = "alch-panel overflow-hidden";
@@ -950,7 +1089,6 @@ function renderCollectionShelves() {
       btn.innerHTML = `<div class="cloche-dome w-full aspect-square max-w-[128px] flex items-center justify-center p-2 ${!rec ? "is-locked" : ""}"><canvas data-specimen-id="${sp.id}" width="80" height="80" class="w-full h-full pixelated"></canvas></div><span class="text-xs text-[#f2e0ba]">${rec ? escapeHtml(sp.name) : "Nieodkryty"}</span>`;
       btn.addEventListener("click", () => {
         if (!rec) { showToast("Ten okaz czeka jeszcze na odkrycie.", "info"); return; }
-        openInspectionSpecimenId = sp.id;
         document.getElementById("specimenModalName").textContent = sp.name;
         document.getElementById("specimenModalCategory").textContent = `Półka: ${meta.name}`;
         document.getElementById("specimenModalDesc").textContent = sp.desc;
@@ -967,35 +1105,101 @@ function renderCollectionShelves() {
 }
 
 function renderLibraryShelves() {
-  const container = document.getElementById("libraryShelvesContainer"); container.innerHTML = "";
+  const container = document.getElementById("libraryShelvesContainer");
+  container.innerHTML = "";
+
   getAllShelves().forEach((sh) => {
-    const panel = document.createElement("div"); panel.className = "alch-panel overflow-hidden flex flex-col";
-    panel.innerHTML = `<div class="px-4 py-3 border-b border-[#5b3d28]/70 bg-[#251811] flex items-center justify-between"><h2 class="font-display text-xl text-[#f5d68a]">${escapeHtml(sh.name)}</h2><button type="button" data-add class="alch-btn alch-btn-gold !min-h-[34px] text-xs">+ Dodaj księgę</button></div><div class="p-4 flex gap-3 overflow-x-auto no-scrollbar items-end" data-slider></div><div class="h-4 wood-plank"></div>`;
+    const panel = document.createElement("div");
+    panel.className = "alch-panel overflow-hidden flex flex-col";
+    panel.innerHTML = `
+      <div class="px-4 py-3 border-b border-[#5b3d28]/70 bg-[#251811] flex items-center justify-between gap-2">
+        <h2 class="font-display text-xl text-[#f5d68a]">${escapeHtml(sh.name)}</h2>
+        <button type="button" data-add class="alch-btn alch-btn-gold !min-h-[34px] text-xs">+ Dodaj księgę</button>
+      </div>
+      <div class="p-4 flex gap-4 overflow-x-auto no-scrollbar items-end" data-slider></div>
+      <div class="h-4 wood-plank"></div>`;
+
     const slider = panel.querySelector("[data-slider]");
+    if (!sh.books.length) {
+      const emptyEl = document.createElement("p");
+      emptyEl.className = "text-xs text-[#cbb48c] italic py-4";
+      emptyEl.textContent = "Ta półka jest jeszcze pusta. Kliknij „+ Dodaj księgę”.";
+      slider.appendChild(emptyEl);
+    }
+
     sh.books.forEach((b, i) => {
       const pal = BOOK_16BIT_PALETTES[i % BOOK_16BIT_PALETTES.length];
-      const btn = document.createElement("button"); btn.type = "button";
-      btn.className = "book-item-card shrink-0 rounded-lg p-2.5 flex flex-col justify-between text-left cursor-pointer";
-      btn.style.cssText = `width:120px;height:152px;border:2px solid ${pal.band};background:linear-gradient(145deg,${pal.bg},${pal.dark});`;
-      btn.innerHTML = `<span class="text-[9px] font-bold text-[#ffe8ad]">${escapeHtml(b.format || "TXT")}</span><span class="font-display text-xs text-[#fff3d6]">${escapeHtml(b.title)}</span><span class="text-[10px] text-[#f0d8a0]">${b.cards.length} kart</span>`;
-      btn.addEventListener("click", () => openBookPreviewModal(b.id));
-      slider.appendChild(btn);
+      const savedCount = getQuizzesForSource("book", b.id).length;
+
+      const slot = document.createElement("div");
+      slot.className = "book-shelf-slot";
+
+      const bookBtn = document.createElement("button");
+      bookBtn.type = "button";
+      bookBtn.className = `book-item-card rounded-lg p-2.5 flex flex-col justify-between text-left cursor-pointer ${b.id === state.activeBookId ? "is-selected" : ""}`;
+      bookBtn.style.cssText = `width:124px;height:152px;border:2px solid ${pal.band};background:linear-gradient(145deg,${pal.bg},${pal.dark});`;
+      bookBtn.title = b.title;
+      bookBtn.innerHTML = `
+        <span class="text-[9px] font-bold text-[#ffe8ad] uppercase">${escapeHtml(b.format || "TXT")}</span>
+        <span class="font-display text-xs text-[#fff3d6] line-clamp-4">${escapeHtml(b.title)}</span>
+        <span class="text-[10px] text-[#f0d8a0]">${b.chunks.length} fragm.</span>`;
+      bookBtn.addEventListener("click", () => openBookPreviewModal(b.id));
+
+      const actionBar = document.createElement("div");
+      actionBar.className = "book-action-bar";
+
+      // Ikonka książki -> Nauka / Fiszki w Pracowni
+      const studyBtn = document.createElement("button");
+      studyBtn.type = "button";
+      studyBtn.className = "book-action-icon-btn";
+      studyBtn.title = "Nauka i Fiszki";
+      studyBtn.setAttribute("aria-label", `Ucz się z księgi ${b.title}`);
+      studyBtn.innerHTML = `
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+        </svg>`;
+      studyBtn.addEventListener("click", () => launchStudySession(b.id));
+
+      // Ikonka znaku zapytania (?) -> Generator i zapisane testy
+      const quizBtn = document.createElement("button");
+      quizBtn.type = "button";
+      quizBtn.className = "book-action-icon-btn is-quiz-btn";
+      quizBtn.title = "Testy i generator quizu (?)";
+      quizBtn.setAttribute("aria-label", `Testy dla księgi ${b.title}`);
+      quizBtn.innerHTML = `<span>?</span>${savedCount > 0 ? `<span class="quiz-count-dot">${savedCount}</span>` : ""}`;
+      quizBtn.addEventListener("click", () => openQuizConfigModal("book", b.id));
+
+      actionBar.appendChild(studyBtn);
+      actionBar.appendChild(quizBtn);
+      slot.appendChild(bookBtn);
+      slot.appendChild(actionBar);
+      slider.appendChild(slot);
     });
+
     panel.querySelector("[data-add]").addEventListener("click", () => openAddBookModal(sh.id));
     container.appendChild(panel);
   });
 }
 
+/* ===================================================================
+   8. MODAL: DODAWANIE KSIĘGI (INGESTION + ODSZUMIANIE + CHUNKING)
+   =================================================================== */
 function openAddBookModal(defaultShelfId = null) {
-  const sel = document.getElementById("bookShelfSelect"); sel.innerHTML = "";
+  const sel = document.getElementById("bookShelfSelect");
+  sel.innerHTML = "";
   getAllShelves().forEach((sh) => {
-    const opt = document.createElement("option"); opt.value = sh.id; opt.textContent = sh.name;
-    opt.selected = sh.id === defaultShelfId; sel.appendChild(opt);
+    const opt = document.createElement("option");
+    opt.value = sh.id;
+    opt.textContent = sh.name;
+    opt.selected = sh.id === defaultShelfId;
+    sel.appendChild(opt);
   });
   document.getElementById("bookTitleInput").value = "";
   document.getElementById("bookRawTextInput").value = "";
   document.getElementById("rawCharCounter").textContent = "0 znaków";
-  document.getElementById("geminiApiKeyInput").value = state.geminiApiKey || "";
+  document.getElementById("pdfFileInfo").textContent = "Możesz też wkleić tekst poniżej";
+  document.getElementById("pdfFileInfo").dataset.format = "TXT";
   document.getElementById("cleaningReportBox").classList.add("hidden");
   currentCleaningDraft = null;
   document.getElementById("addBookModal").classList.remove("hidden");
@@ -1003,8 +1207,8 @@ function openAddBookModal(defaultShelfId = null) {
 
 function renderCleaningPreviewPane(report, tab, paneEl, selector) {
   document.querySelectorAll(selector).forEach((b) => {
-    const k = b.dataset.cleanTab || b.dataset.pcleanTab;
-    b.className = b.className.replace(/alch-btn-(gold|wood)/g, "") + (k === tab ? " alch-btn-gold" : " alch-btn-wood");
+    const k = b.dataset.cleanTab;
+    b.className = "clean-tab-btn alch-btn text-xs " + (k === tab ? "alch-btn-gold" : "alch-btn-wood");
   });
   if (!report) { paneEl.textContent = "Brak raportu."; return; }
   if (tab === "raw") paneEl.textContent = report.rawText || "";
@@ -1012,16 +1216,40 @@ function renderCleaningPreviewPane(report, tab, paneEl, selector) {
   else paneEl.textContent = report.cleanText || "";
 }
 
-function runCleaningPreviewInModal() {
+async function runCleaningPreviewInModal() {
   const raw = document.getElementById("bookRawTextInput").value.trim();
-  if (!raw || !window.Didici?.PdfAI) return null;
-  const rep = window.Didici.PdfAI.cleanNoiseLocal(raw);
-  currentCleaningDraft = rep;
-  document.getElementById("cleaningReportBox").classList.remove("hidden");
-  document.getElementById("cleaningScopeSummary").textContent = `Temat: ${rep.detectedTopic} • ${rep.detectedScope}`;
-  document.getElementById("cleaningRemovedCountBadge").textContent = `Odrzucono: ${rep.removedItems.length}`;
-  renderCleaningPreviewPane(rep, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn");
-  return rep;
+  if (!raw || !window.Didici?.PdfAI) {
+    showToast("Wklej tekst lub wgraj plik PDF/TXT.", "warning");
+    return null;
+  }
+
+  const apiKey = String(state.geminiApiKey || "").trim();
+  const btn = document.getElementById("previewCleaningBtn");
+  const prevLabel = btn ? btn.textContent : "";
+
+  if (btn && apiKey) {
+    btn.disabled = true;
+    btn.textContent = "AI analizuje szum…";
+  }
+
+  try {
+    const rep = apiKey
+      ? await window.Didici.PdfAI.cleanNoiseWithAI(raw, apiKey, showToast)
+      : window.Didici.PdfAI.cleanNoiseLocal(raw);
+
+    currentCleaningDraft = rep;
+    document.getElementById("cleaningReportBox").classList.remove("hidden");
+    const modeTag = rep.cleanedByAi ? "[AI] " : "[Lokalnie] ";
+    document.getElementById("cleaningScopeSummary").textContent = `${modeTag}Temat: ${rep.detectedTopic} • ${rep.detectedScope}`;
+    document.getElementById("cleaningRemovedCountBadge").textContent = `Odrzucono: ${(rep.removedItems || []).length}`;
+    renderCleaningPreviewPane(rep, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn");
+    return rep;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      if (prevLabel) btn.textContent = prevLabel;
+    }
+  }
 }
 
 async function handlePdfOrTxtFile(file) {
@@ -1031,86 +1259,332 @@ async function handlePdfOrTxtFile(file) {
     document.getElementById("rawCharCounter").textContent = `${res.text.length} znaków`;
     document.getElementById("pdfFileInfo").dataset.format = res.format;
     document.getElementById("pdfFileInfo").textContent = `Plik: ${file.name}${res.numPages ? ` • Stron: ${res.numPages}` : ""} • ${res.text.length} znaków`;
-    if (!document.getElementById("bookTitleInput").value.trim()) document.getElementById("bookTitleInput").value = file.name.replace(/\.(pdf|txt)$/i, "");
-    runCleaningPreviewInModal();
-  } catch (err) { showToast(err.message, "error"); }
+    if (!document.getElementById("bookTitleInput").value.trim()) {
+      document.getElementById("bookTitleInput").value = file.name.replace(/\.(pdf|txt)$/i, "");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 async function saveNewBookFromModal() {
   const raw = document.getElementById("bookRawTextInput").value.trim();
-  if (!raw) { showToast("Wklej tekst lub wgraj PDF.", "warning"); return; }
-  const saveBtn = document.getElementById("saveNewBookBtn"); saveBtn.disabled = true;
-  try {
-    const apiKey = document.getElementById("geminiApiKeyInput").value.trim();
-    state.geminiApiKey = apiKey;
-    const includeDates = document.querySelector('[data-yn="dates"][data-val="yes"]').classList.contains("is-active-yes");
-    const includeNames = document.querySelector('[data-yn="names"][data-val="yes"]').classList.contains("is-active-yes");
-    const limit = Number(document.getElementById("itemLimitSlider").value) || 12;
-    const style = document.getElementById("questionStyleSelect").value;
+  if (!raw) {
+    showToast("Wklej tekst lub wgraj plik PDF/TXT.", "warning");
+    return;
+  }
 
-    const result = await window.Didici.PdfAI.cleanAndGenerateDeck({
-      rawText: raw, apiKey, limit, style, includeDates, includeNames, onToast: showToast
+  const saveBtn = document.getElementById("saveNewBookBtn");
+  const prevText = saveBtn.textContent;
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Przetwarzam księgę…";
+
+  try {
+    const apiKey = String(state.geminiApiKey || "").trim();
+
+    // 1. Odszumianie (ponownie wykorzystaj raport z podglądu, jeśli dotyczy tego samego tekstu)
+    let report = currentCleaningDraft && currentCleaningDraft.rawText === raw ? currentCleaningDraft : null;
+    if (!report) {
+      report = apiKey
+        ? await window.Didici.PdfAI.cleanNoiseWithAI(raw, apiKey, showToast)
+        : window.Didici.PdfAI.cleanNoiseLocal(raw);
+    }
+
+    // 2. Podział oczyszczonego tekstu na krótkie chunki wiedzy
+    const chunks = await window.Didici.PdfAI.chunkKnowledgeText({
+      cleanText: report.cleanText || raw,
+      apiKey,
+      onToast: showToast
     });
-    if (result.mode === "flashcard-only") state.quizMode = "flashcard";
+
+    if (!chunks.length) {
+      showToast("Nie udało się utworzyć fragmentów wiedzy z tego materiału.", "error");
+      return;
+    }
 
     const shelfId = document.getElementById("bookShelfSelect").value;
     let targetShelf = state.userShelves.find((s) => s.id === shelfId);
     if (!targetShelf) {
-      targetShelf = { id: `user-${shelfId}`, name: "Moje księgi", books: [] };
-      state.userShelves.push(targetShelf);
+      const preloadedMatch = PRELOADED_LIBRARY.find((s) => s.id === shelfId);
+      targetShelf = {
+        id: `user-${shelfId}`,
+        name: preloadedMatch ? `${preloadedMatch.name} (moje)` : "Moje księgi",
+        books: []
+      };
+      const existingByName = state.userShelves.find((s) => s.id === targetShelf.id);
+      if (existingByName) targetShelf = existingByName;
+      else state.userShelves.push(targetShelf);
     }
+
     const newBook = {
       id: `book-${Date.now()}`,
-      title: document.getElementById("bookTitleInput").value.trim() || result.cleaningReport.detectedTopic,
+      title: document.getElementById("bookTitleInput").value.trim() || report.detectedTopic || "Nowa księga",
       format: document.getElementById("pdfFileInfo").dataset.format || "TXT",
       isPreloaded: false,
-      lastCleaningReport: result.cleaningReport,
-      cards: result.cards
+      lastCleaningReport: report,
+      chunks
     };
+
     targetShelf.books.push(newBook);
     state.activeBookId = newBook.id;
+    AudioEngine.woodThud();
     saveStateToStorage();
     document.getElementById("addBookModal").classList.add("hidden");
-    renderLibraryShelves(); renderStartDeckSelect();
-  } finally { saveBtn.disabled = false; }
+    renderLibraryShelves();
+    renderStartDeckSelect();
+    showToast(`Dodano księgę „${newBook.title}” (${chunks.length} fragmentów wiedzy).`, "success");
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = prevText;
+  }
 }
 
+/* ===================================================================
+   9. MODAL: GENERATOR TESTÓW I ZAPISANE TESTY (?)
+   =================================================================== */
+function openQuizConfigModal(sourceType, sourceId) {
+  let sourceTitle = "Notatki";
+  if (sourceType === "book") {
+    const found = findBookById(sourceId);
+    if (!found) { showToast("Nie znaleziono wybranej księgi.", "error"); return; }
+    sourceTitle = found.book.title;
+  } else {
+    if (!state.notes.length && !getQuizzesForSource("notebook", "notebook").length) {
+      showToast("Notatnik jest pusty. Zapisz najpierw fragmenty Złotym Piórem podczas nauki.", "info");
+      return;
+    }
+    sourceTitle = "Złote Notatki";
+  }
+
+  currentQuizModalContext = { sourceType, sourceId, sourceTitle };
+  document.getElementById("quizConfigTitle").textContent = sourceType === "notebook"
+    ? "Testy z Notatnika"
+    : "Testy z księgi";
+  document.getElementById("quizConfigSourceLabel").textContent = `Źródło: ${sourceTitle}`;
+  renderSavedQuizzesList();
+  document.getElementById("quizConfigModal").classList.remove("hidden");
+}
+
+function renderSavedQuizzesList() {
+  const { sourceType, sourceId } = currentQuizModalContext;
+  const list = getQuizzesForSource(sourceType, sourceId);
+  const section = document.getElementById("savedQuizzesSection");
+  const container = document.getElementById("savedQuizzesList");
+  container.innerHTML = "";
+
+  if (!list.length) {
+    section.classList.add("hidden");
+    return;
+  }
+
+  section.classList.remove("hidden");
+  list.slice().reverse().forEach((quiz) => {
+    const item = document.createElement("div");
+    item.className = "rounded-xl border border-[#61422b] bg-[#1a110c] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5";
+    const metaDates = quiz.settings?.includeDates ? "Tak" : "Nie";
+    const metaNames = quiz.settings?.includeNames ? "Tak" : "Nie";
+    item.innerHTML = `
+      <div class="space-y-0.5">
+        <p class="text-sm font-semibold text-[#f5d68a]">${quiz.questions.length} pytań A–D <span class="text-[11px] font-normal text-[#cbb48c]">• ${escapeHtml(quiz.createdAt)}</span></p>
+        <p class="text-[11px] text-[#cbb48c]">Styl: ${escapeHtml(quiz.settings?.style || "zrozumienie")} • Daty: ${metaDates} • Nazwiska: ${metaNames}</p>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" data-run class="alch-btn alch-btn-gold !min-h-[32px] !px-3 text-xs">Rozwiąż</button>
+        <button type="button" data-txt class="alch-btn alch-btn-wood !min-h-[32px] !px-2.5 text-xs">Pobierz test (.txt)</button>
+        <button type="button" data-del class="alch-btn alch-btn-danger !min-h-[32px] !px-2.5 text-xs" title="Usuń test">✕</button>
+      </div>`;
+
+    item.querySelector("[data-run]").addEventListener("click", () => launchSavedQuizSession(quiz));
+    item.querySelector("[data-txt]").addEventListener("click", () => exportQuizToTxt(quiz));
+    item.querySelector("[data-del]").addEventListener("click", async () => {
+      const ok = await openDialogModal({
+        title: "Usuń zapisany test",
+        message: "Czy na pewno chcesz usunąć ten wygenerowany test?",
+        confirmLabel: "Usuń",
+        danger: true
+      });
+      if (!ok) return;
+      state.savedQuizzes = state.savedQuizzes.filter((q) => q.id !== quiz.id);
+      saveStateToStorage();
+      renderSavedQuizzesList();
+      renderLibraryShelves();
+      renderNotesView();
+      showToast("Usunięto zapisany test.", "info");
+    });
+
+    container.appendChild(item);
+  });
+}
+
+async function handleGenerateQuizSubmit() {
+  const apiKey = String(state.geminiApiKey || "").trim();
+  if (!apiKey) {
+    promptMissingApiKey();
+    return;
+  }
+
+  const { sourceType, sourceId, sourceTitle } = currentQuizModalContext;
+  let sourceText = "";
+  if (sourceType === "book") {
+    const found = findBookById(sourceId);
+    sourceText = getBookCleanSourceText(found?.book);
+  } else {
+    if (!state.notes.length) {
+      showToast("Notatnik jest pusty — najpierw zapisz notatki Złotym Piórem.", "warning");
+      return;
+    }
+    sourceText = getNotebookSourceText();
+  }
+
+  if (!sourceText.trim()) {
+    showToast("Brak treści źródłowej do wygenerowania pytań.", "warning");
+    return;
+  }
+
+  const count = Number(document.getElementById("quizCountSlider").value) || 10;
+  const style = document.getElementById("quizStyleSelect").value;
+  const includeDates = document.querySelector('#quizConfigModal [data-yn="dates"][data-val="yes"]').classList.contains("is-active-yes");
+  const includeNames = document.querySelector('#quizConfigModal [data-yn="names"][data-val="yes"]').classList.contains("is-active-yes");
+
+  const btn = document.getElementById("generateQuizBtn");
+  const prevLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Generuję pytania AI…";
+
+  try {
+    const questions = await window.Didici.PdfAI.generateQuizWithAI({
+      sourceText, count, style, includeDates, includeNames, apiKey, onToast: showToast
+    });
+
+    const newQuiz = {
+      id: `quiz-${Date.now()}`,
+      sourceType,
+      sourceId,
+      sourceTitle,
+      createdAt: new Date().toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+      settings: { count, style, includeDates, includeNames },
+      questions
+    };
+
+    state.savedQuizzes.push(newQuiz);
+    saveStateToStorage();
+    renderLibraryShelves();
+    renderNotesView();
+    showToast(`Zapisano test (${questions.length} pytań A–D).`, "success");
+    launchSavedQuizSession(newQuiz);
+  } catch (err) {
+    showToast(`Nie udało się wygenerować testu: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
+}
+
+/* ===================================================================
+   10. PODGLĄD KSIĘGI I NOTATKI
+   =================================================================== */
 function openBookPreviewModal(bookId) {
-  const found = findBookById(bookId); if (!found) return;
-  currentPreviewBookId = bookId; outlineRevealState = {};
+  const found = findBookById(bookId);
+  if (!found) return;
+  currentPreviewBookId = bookId;
   document.getElementById("previewModalTitle").textContent = found.book.title;
   document.getElementById("previewScopeLine").textContent = found.book.lastCleaningReport
-    ? `Temat: ${found.book.lastCleaningReport.detectedTopic} • Odrzucono: ${found.book.lastCleaningReport.removedItems?.length || 0}`
-    : `${found.book.cards.length} kart`;
+    ? `Temat: ${found.book.lastCleaningReport.detectedTopic} • Fragmentów: ${found.book.chunks.length} • Odrzucono szumu: ${(found.book.lastCleaningReport.removedItems || []).length}`
+    : `${found.book.chunks.length} fragmentów wiedzy`;
+  document.getElementById("deleteBookPreviewBtn").classList.toggle("hidden", !!found.book.isPreloaded);
   document.getElementById("bookPreviewModal").classList.remove("hidden");
   renderPreviewOutlineList();
 }
 
 function renderPreviewOutlineList() {
-  const found = findBookById(currentPreviewBookId); if (!found) return;
-  const list = document.getElementById("outlineListContainer"); list.innerHTML = "";
-  found.book.cards.forEach((card, i) => {
-    const rev = !!outlineRevealState[card.id];
-    const el = document.createElement("article"); el.className = "rounded-xl border border-[#61422b] bg-[#1e140e] p-3.5 space-y-2";
-    el.innerHTML = `<div class="flex justify-between gap-2"><h4 class="font-display text-base text-[#f5e1b5]">#${i + 1} ${escapeHtml(card.title)}</h4><button type="button" data-rev class="alch-btn alch-btn-wood !min-h-[30px] text-xs">${rev ? "Ukryj" : "Odpowiedź"}</button></div><p class="font-reading !text-sm text-[#e0cda8]">${escapeHtml(card.question)}</p>${rev ? `<p class="text-xs text-[#97d19c]">${escapeHtml(card.answer)}</p>` : ""}`;
-    el.querySelector("[data-rev]").addEventListener("click", () => { outlineRevealState[card.id] = !rev; renderPreviewOutlineList(); });
+  const found = findBookById(currentPreviewBookId);
+  if (!found) return;
+  const list = document.getElementById("outlineListContainer");
+  list.innerHTML = "";
+  found.book.chunks.forEach((chunk, i) => {
+    const el = document.createElement("article");
+    el.className = "rounded-xl border border-[#61422b] bg-[#1e140e] p-3.5 space-y-1.5";
+    el.innerHTML = `<h4 class="font-display text-base text-[#f5e1b5]">#${i + 1} ${escapeHtml(chunk.title)}</h4><p class="font-reading !text-sm text-[#e0cda8]">${escapeHtml(chunk.content)}</p>`;
     list.appendChild(el);
   });
 }
 
 function renderNotesView() {
-  const box = document.getElementById("notesListContainer"); box.innerHTML = "";
-  if (!state.notes.length) { box.innerHTML = `<div class="parchment-card p-6 text-center">Brak notatek. Kliknij Złote Pióro w Grimuarze.</div>`; return; }
+  const box = document.getElementById("notesListContainer");
+  box.innerHTML = "";
+  const savedNbCount = getQuizzesForSource("notebook", "notebook").length;
+  const badge = document.getElementById("notebookQuizCountBadge");
+  if (badge) {
+    badge.textContent = savedNbCount > 0 ? `(${savedNbCount})` : "";
+  }
+
+  if (!state.notes.length) {
+    box.innerHTML = `<div class="parchment-card p-6 text-center text-sm">Brak notatek. Kliknij <strong>🪶 Zapisz do notatek</strong> podczas nauki w Pracowni, a następnie wygeneruj test przyciskiem <strong>?</strong>.</div>`;
+    return;
+  }
+
   state.notes.forEach((n) => {
-    const el = document.createElement("article"); el.className = "parchment-card p-4 space-y-2";
-    el.innerHTML = `<h3 class="font-display text-xl text-[#3d2612]">${escapeHtml(n.title)}</h3><p class="font-reading !text-sm text-[#2c1e12]">${escapeHtml(n.content)}</p>`;
+    const el = document.createElement("article");
+    el.className = "parchment-card p-4 space-y-2";
+    el.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <h3 class="font-display text-xl text-[#3d2612]">${escapeHtml(n.title)}</h3>
+        <button type="button" data-del-note class="text-xs px-2 py-1 rounded bg-[#d9c192] text-[#3d2612] cursor-pointer" title="Usuń notatkę">✕</button>
+      </div>
+      <p class="font-reading !text-sm text-[#2c1e12]">${escapeHtml(n.content)}</p>`;
+    el.querySelector("[data-del-note]").addEventListener("click", () => {
+      state.notes = state.notes.filter((x) => x.id !== n.id);
+      updateHeaderCountersAndTabs();
+      saveStateToStorage();
+      renderNotesView();
+    });
     box.appendChild(el);
   });
 }
 
+/* ===================================================================
+   11. PODPIĘCIE ZDARZEŃ I START APLIKACJI
+   =================================================================== */
 function bindAllEvents() {
+  // Nawigacja główna
   document.getElementById("logoHomeBtn").addEventListener("click", () => switchTab("pracownia"));
   document.querySelectorAll(".nav-tab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  // Globalny pasek klucza API
+  const apiBtn = document.getElementById("apiMenuBtn");
+  const apiBar = document.getElementById("apiKeyBar");
+  apiBtn.addEventListener("click", () => {
+    const willOpen = apiBar.classList.contains("hidden");
+    apiBar.classList.toggle("hidden", !willOpen);
+    apiBtn.classList.toggle("is-open", willOpen);
+    if (willOpen) {
+      document.getElementById("globalApiKeyInput").value = state.geminiApiKey || "";
+      document.getElementById("globalApiKeyInput").focus();
+    }
+  });
+  document.getElementById("saveGlobalApiKeyBtn").addEventListener("click", () => {
+    const val = document.getElementById("globalApiKeyInput").value.trim();
+    if (!val) {
+      showToast("Wklej klucz Gemini API przed zapisaniem.", "warning");
+      return;
+    }
+    state.geminiApiKey = val;
+    saveStateToStorage();
+    updateApiKeyUI();
+    apiBar.classList.add("hidden");
+    apiBtn.classList.remove("is-open");
+    AudioEngine.plink();
+    showToast("Klucz Gemini API został zapisany na stałe.", "success");
+  });
+  document.getElementById("clearGlobalApiKeyBtn").addEventListener("click", () => {
+    state.geminiApiKey = "";
+    document.getElementById("globalApiKeyInput").value = "";
+    saveStateToStorage();
+    updateApiKeyUI();
+    showToast("Usunięto zapisany klucz API.", "info");
+  });
+
+  // Dźwięk
   const sBtn = document.getElementById("soundMenuBtn"), sPop = document.getElementById("soundPopover");
   sBtn.addEventListener("click", (e) => { e.stopPropagation(); sPop.classList.toggle("hidden"); });
   document.addEventListener("click", (e) => { if (!sPop.contains(e.target) && e.target !== sBtn) sPop.classList.add("hidden"); });
@@ -1118,76 +1592,191 @@ function bindAllEvents() {
   document.querySelectorAll("#ambientOptions button").forEach((b) => b.addEventListener("click", () => { state.ambientMode = b.dataset.ambient; AudioEngine.setAmbient(state.ambientMode); updateSoundPopoverUI(); saveStateToStorage(); }));
   document.getElementById("ambientVolumeSlider").addEventListener("input", (e) => { state.ambientVolume = Number(e.target.value) / 100; AudioEngine.updateAmbientVolume(); saveStateToStorage(); });
 
+  // Pracownia — Start
   document.getElementById("startDeckSelect").addEventListener("change", (e) => { state.activeBookId = e.target.value; saveStateToStorage(); });
   document.getElementById("openLibraryShortcutBtn").addEventListener("click", () => switchTab("biblioteka"));
   document.getElementById("previewSelectedDeckBtn").addEventListener("click", () => openBookPreviewModal(state.activeBookId));
-  document.getElementById("startPhase1Btn").addEventListener("click", () => launchSession(state.activeBookId, false));
-  document.getElementById("startPhase2DirectBtn").addEventListener("click", () => launchSession(state.activeBookId, true));
+  document.getElementById("startPhase1Btn").addEventListener("click", () => launchStudySession(state.activeBookId));
+  document.getElementById("startPhase2DirectBtn").addEventListener("click", () => openQuizConfigModal("book", state.activeBookId));
 
+  // Pracownia — Nauka / Fiszki
   document.getElementById("phase1BackBtn").addEventListener("click", () => { state.session.view = "start"; renderPracownia(); });
+  document.getElementById("studyModeNaukaBtn").addEventListener("click", () => {
+    state.studyMode = "nauka";
+    state.session.flashcardContentRevealed = false;
+    AudioEngine.plink();
+    saveStateToStorage();
+    renderStudyChunkCard();
+  });
+  document.getElementById("studyModeFiszkiBtn").addEventListener("click", () => {
+    state.studyMode = "fiszki";
+    state.session.flashcardContentRevealed = false;
+    AudioEngine.plink();
+    saveStateToStorage();
+    renderStudyChunkCard();
+  });
+  document.getElementById("phase1CardBodyBox").addEventListener("click", () => {
+    if (state.studyMode !== "fiszki") return;
+    state.session.flashcardContentRevealed = !state.session.flashcardContentRevealed;
+    AudioEngine.plink();
+    renderStudyChunkCard();
+  });
   document.getElementById("goldenFeatherBtn").addEventListener("click", () => {
-    const card = state.session.cards[state.session.readIndex]; if (!card) return;
-    if (!state.notes.some((n) => n.cardId === card.id)) {
-      state.notes.unshift({ id: `n-${Date.now()}`, cardId: card.id, title: card.title, content: card.content });
-      AudioEngine.feather(); updateHeaderCountersAndTabs(); saveStateToStorage(); showToast("Przypięto do Notatek.", "success");
+    const chunk = state.session.chunks[state.session.readIndex];
+    if (!chunk) return;
+    const existsIdx = state.notes.findIndex((n) => n.chunkId === chunk.id);
+    if (existsIdx >= 0) {
+      state.notes.splice(existsIdx, 1);
+      showToast("Usunięto z Notatek.", "info");
+    } else {
+      state.notes.unshift({ id: `n-${Date.now()}`, chunkId: chunk.id, title: chunk.title, content: chunk.content });
+      AudioEngine.feather();
+      const notesTab = document.querySelector('.nav-tab[data-tab="notatki"]');
+      if (notesTab) { notesTab.classList.remove("tab-pulse"); void notesTab.offsetWidth; notesTab.classList.add("tab-pulse"); }
+      showToast("Przypięto do Notatek.", "success");
+    }
+    updateHeaderCountersAndTabs();
+    saveStateToStorage();
+    renderStudyChunkCard();
+  });
+  document.getElementById("phase1PrevBtn").addEventListener("click", () => {
+    if (state.session.readIndex > 0) {
+      state.session.readIndex -= 1;
+      state.session.flashcardContentRevealed = false;
+      AudioEngine.plink();
+      renderStudyChunkCard();
     }
   });
   document.getElementById("phase1DidiciBtn").addEventListener("click", () => {
     if (phase1Charging) return;
-    const s = state.session, card = s.cards[s.readIndex];
-    AudioEngine.drop(); launchSparkFromTo(document.getElementById("phase1DidiciBtn"), document.getElementById("alembicLiquidRect"));
-    if (!s.readCompleted.includes(card.id)) s.readCompleted.push(card.id);
-    if (s.readIndex < s.cards.length - 1) s.readIndex += 1;
-    renderPhase1Card();
+    const s = state.session, chunk = s.chunks[s.readIndex];
+    if (!chunk) return;
+    AudioEngine.drop();
+    launchSparkFromTo(document.getElementById("phase1DidiciBtn"), document.getElementById("alembicLiquidRect"));
+    if (!s.readCompleted.includes(chunk.id)) s.readCompleted.push(chunk.id);
+    if (s.readIndex < s.chunks.length - 1) {
+      s.readIndex += 1;
+      s.flashcardContentRevealed = false;
+    }
+    renderStudyChunkCard();
   });
-  document.getElementById("startTransmutationBtn").addEventListener("click", () => { state.session.view = "phase2"; renderPracownia(); });
-  document.getElementById("phase2BackBtn").addEventListener("click", () => { state.session.view = "start"; renderPracownia(); });
-  document.getElementById("revealFlashcardBtn").addEventListener("click", () => { state.session.flashcardRevealed = true; renderPhase2Step(); });
-  document.getElementById("flashcardDidiciBtn").addEventListener("click", () => { const e = state.session.quizQueue.shift(); if (e) { state.session.quizDoneCount += 1; state.session.flashcardRevealed = false; } renderPhase2Step(); });
-  document.getElementById("flashcardLaterBtn").addEventListener("click", () => { const e = state.session.quizQueue.shift(); if (e) { state.session.quizQueue.push({ ...e, isRetry: true }); state.session.flashcardRevealed = false; } renderPhase2Step(); });
-  document.getElementById("phase2ConfirmDidiciBtn").addEventListener("click", () => {
-    const s = state.session, e = s.quizQueue.shift();
-    if (s.currentFeedback?.correct) s.quizDoneCount += 1; else if (e) s.quizQueue.push({ card: e.card, isRetry: true });
-    s.currentFeedback = null; renderPhase2Step();
+  document.getElementById("finishStudyRewardBtn").addEventListener("click", () => {
+    const found = findBookById(state.session.bookId);
+    finishSessionReward({
+      sourceType: state.studyMode === "fiszki" ? "Sesja Fiszek ukończona" : "Nauka księgi ukończona",
+      deckTitle: found?.book.title || "Księga",
+      flawless: true
+    });
+  });
+  document.getElementById("phase1OpenQuizBtn").addEventListener("click", () => {
+    openQuizConfigModal("book", state.session.bookId || state.activeBookId);
   });
 
+  // Pracownia — Quiz (Phase 2)
+  document.getElementById("phase2BackBtn").addEventListener("click", () => { state.session.view = "start"; renderPracownia(); });
+  document.getElementById("phase2ExportTxtBtn").addEventListener("click", () => {
+    if (state.session.activeQuiz) exportQuizToTxt(state.session.activeQuiz);
+  });
+  document.getElementById("phase2ConfirmDidiciBtn").addEventListener("click", () => {
+    const s = state.session, e = s.quizQueue.shift();
+    if (s.currentFeedback?.correct) s.quizDoneCount += 1;
+    else if (e) s.quizQueue.push({ questionObj: e.questionObj, isRetry: true });
+    s.currentFeedback = null;
+    renderPhase2Step();
+  });
+
+  // Nagroda
   document.getElementById("placeOnShelfBtn").addEventListener("click", () => placeRewardOnShelf(false));
   document.getElementById("rewardGoCollectionBtn").addEventListener("click", () => placeRewardOnShelf(true));
 
+  // Modal dodawania księgi
   const dropZone = document.getElementById("pdfDropZone"), fileInput = document.getElementById("pdfFileInput");
   dropZone.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", (e) => { if (e.target.files?.[0]) handlePdfOrTxtFile(e.target.files[0]); e.target.value = ""; });
   dropZone.addEventListener("dragover", (e) => e.preventDefault());
   dropZone.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer?.files?.[0]) handlePdfOrTxtFile(e.dataTransfer.files[0]); });
 
+  document.getElementById("bookRawTextInput").addEventListener("input", (e) => {
+    document.getElementById("rawCharCounter").textContent = `${e.target.value.length} znaków`;
+  });
   document.getElementById("loadExampleTextBtn").addEventListener("click", () => {
     document.getElementById("bookRawTextInput").value = EXAMPLE_LECTURE_TEXT;
     document.getElementById("rawCharCounter").textContent = `${EXAMPLE_LECTURE_TEXT.length} znaków`;
-    runCleaningPreviewInModal();
   });
-  document.getElementById("itemLimitSlider").addEventListener("input", (e) => { document.getElementById("itemLimitValue").textContent = `${e.target.value} / 50`; });
-  document.querySelectorAll("[data-yn]").forEach((b) => b.addEventListener("click", () => {
-    const g = b.dataset.yn, v = b.dataset.val;
-    document.querySelectorAll(`[data-yn="${g}"]`).forEach((x) => x.classList.remove("is-active-yes", "is-active-no"));
-    b.classList.add(v === "yes" ? "is-active-yes" : "is-active-no");
+  document.querySelectorAll(".clean-tab-btn").forEach((b) => b.addEventListener("click", () => {
+    currentCleanPreviewTab = b.dataset.cleanTab;
+    renderCleaningPreviewPane(currentCleaningDraft, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn");
   }));
-  document.querySelectorAll(".clean-tab-btn").forEach((b) => b.addEventListener("click", () => { currentCleanPreviewTab = b.dataset.cleanTab; renderCleaningPreviewPane(currentCleaningDraft, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn"); }));
   document.getElementById("previewCleaningBtn").addEventListener("click", runCleaningPreviewInModal);
   document.getElementById("saveNewBookBtn").addEventListener("click", saveNewBookFromModal);
   document.getElementById("closeAddBookModalBtn").addEventListener("click", () => document.getElementById("addBookModal").classList.add("hidden"));
   document.getElementById("cancelAddBookBtn").addEventListener("click", () => document.getElementById("addBookModal").classList.add("hidden"));
+
+  // Modal konfiguracji quizu (?)
+  document.getElementById("quizCountSlider").addEventListener("input", (e) => {
+    document.getElementById("quizCountValue").textContent = `${e.target.value} / 50`;
+  });
+  document.querySelectorAll("#quizConfigModal [data-yn]").forEach((b) => b.addEventListener("click", () => {
+    const g = b.dataset.yn, v = b.dataset.val;
+    document.querySelectorAll(`#quizConfigModal [data-yn="${g}"]`).forEach((x) => x.classList.remove("is-active-yes", "is-active-no"));
+    b.classList.add(v === "yes" ? "is-active-yes" : "is-active-no");
+    AudioEngine.plink();
+  }));
+  document.getElementById("generateQuizBtn").addEventListener("click", handleGenerateQuizSubmit);
+  document.getElementById("closeQuizConfigModalBtn").addEventListener("click", () => document.getElementById("quizConfigModal").classList.add("hidden"));
+  document.getElementById("cancelQuizConfigBtn").addEventListener("click", () => document.getElementById("quizConfigModal").classList.add("hidden"));
+
+  // Modal podglądu księgi
   document.getElementById("closeBookPreviewBtn").addEventListener("click", () => document.getElementById("bookPreviewModal").classList.add("hidden"));
   document.getElementById("toggleOutlineSectionBtn").addEventListener("click", () => document.getElementById("outlineSectionWrapper").classList.toggle("hidden"));
-  document.getElementById("previewLaunchPhase1Btn").addEventListener("click", () => { document.getElementById("bookPreviewModal").classList.add("hidden"); launchSession(currentPreviewBookId, false); });
-  document.getElementById("previewLaunchPhase2Btn").addEventListener("click", () => { document.getElementById("bookPreviewModal").classList.add("hidden"); launchSession(currentPreviewBookId, true); });
-  document.getElementById("closeSpecimenModalBtn").addEventListener("click", () => { openInspectionSpecimenId = null; document.getElementById("specimenModal").classList.add("hidden"); });
+  document.getElementById("previewLaunchStudyBtn").addEventListener("click", () => {
+    document.getElementById("bookPreviewModal").classList.add("hidden");
+    launchStudySession(currentPreviewBookId);
+  });
+  document.getElementById("previewLaunchQuizBtn").addEventListener("click", () => {
+    document.getElementById("bookPreviewModal").classList.add("hidden");
+    openQuizConfigModal("book", currentPreviewBookId);
+  });
+  document.getElementById("deleteBookPreviewBtn").addEventListener("click", async () => {
+    const found = findBookById(currentPreviewBookId);
+    if (!found || found.book.isPreloaded) return;
+    const ok = await openDialogModal({
+      title: "Usuń księgę",
+      message: `Czy na pewno chcesz usunąć księgę „${found.book.title}”?`,
+      confirmLabel: "Usuń",
+      danger: true
+    });
+    if (!ok) return;
+    state.userShelves.forEach((sh) => {
+      sh.books = (sh.books || []).filter((b) => b.id !== currentPreviewBookId);
+    });
+    state.savedQuizzes = state.savedQuizzes.filter((q) => !(q.sourceType === "book" && q.sourceId === currentPreviewBookId));
+    ensureActiveBookValid();
+    saveStateToStorage();
+    document.getElementById("bookPreviewModal").classList.add("hidden");
+    renderLibraryShelves();
+    renderStartDeckSelect();
+    showToast("Usunięto księgę z półki.", "info");
+  });
+
+  // Kolekcja, Biblioteka, Notatki, Dialog
+  document.getElementById("closeSpecimenModalBtn").addEventListener("click", () => document.getElementById("specimenModal").classList.add("hidden"));
   document.getElementById("dialogCancelBtn").addEventListener("click", () => closeDialogModal(null));
-  document.getElementById("dialogConfirmBtn").addEventListener("click", () => { const inp = document.getElementById("dialogModalInput"); closeDialogModal(inp.classList.contains("hidden") ? true : inp.value); });
+  document.getElementById("dialogConfirmBtn").addEventListener("click", () => {
+    const inp = document.getElementById("dialogModalInput");
+    closeDialogModal(inp.classList.contains("hidden") ? true : inp.value);
+  });
   document.getElementById("addShelfBtn").addEventListener("click", async () => {
     const name = await openDialogModal({ title: "Nowa półka", message: "Nazwa przedmiotu:", showInput: true });
-    if (name?.trim()) { state.userShelves.push({ id: `s-${Date.now()}`, name: name.trim(), books: [] }); saveStateToStorage(); renderLibraryShelves(); }
+    if (name?.trim()) {
+      state.userShelves.push({ id: `s-${Date.now()}`, name: name.trim(), books: [] });
+      saveStateToStorage();
+      renderLibraryShelves();
+    }
   });
+  document.getElementById("notebookQuizBtn").addEventListener("click", () => openQuizConfigModal("notebook", "notebook"));
   document.getElementById("copyAllNotesBtn").addEventListener("click", async () => {
+    if (!state.notes.length) { showToast("Brak notatek do skopiowania.", "info"); return; }
     const ok = await safeCopyToClipboard(state.notes.map((n) => `${n.title}: ${n.content}`).join("\n\n"));
     showToast(ok ? "Skopiowano notatki." : "Błąd kopiowania.", ok ? "success" : "error");
   });
