@@ -6,7 +6,7 @@
 const STORAGE_KEY_V2 = "didici_alchemist_state_v2";
 const STORAGE_KEY_V1 = "didici_alchemist_state_v1";
 
-const ASSET_BASE_URL = "https://cdn.jsdelivr.net/gh/Mkasprzak8/didici@main/";
+const ASSET_BASE_URL = "https://raw.githubusercontent.com/Mkasprzak8/didici/main/";
 
 const ASSET_CONFIG = {
   background: "background.jpeg",
@@ -20,8 +20,10 @@ const ASSET_CONFIG = {
 };
 
 function getAssetUrl(key) {
-  const file = ASSET_CONFIG[key];
-  return file ? ASSET_BASE_URL + file : "";
+  const file = ASSET_CONFIG[key] || "";
+  if (!file) return "";
+  if (file.startsWith("http")) return file;
+  return encodeURI(ASSET_BASE_URL + file);
 }
 
 const SHELF_ORDER = ["plant", "gem", "butterfly", "shroom"];
