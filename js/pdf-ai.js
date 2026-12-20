@@ -3,8 +3,11 @@
 window.Didici = window.Didici || {};
 
 (function () {
+  // Adres workera PDF.js oraz lista stabilnych modeli Gemini (z zapasem w razie 404)
   const PDF_WORKER_URL = ["https:", "", "cdnjs.cloudflare.com", "ajax", "libs", "pdf.js", "3.11.174", "pdf.worker.min.js"].join("/");
+  const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
 
+  // Wzorce szumu organizacyjnego usuwanego podczas lokalnego czyszczenia tekstu
   const NOISE_PATTERNS = [
     { reason: "Zasady zaliczenia / egzamin", rx: /\b(kolokwium|zaliczeni[aeu]|punktacj|procent|%\s*punkt|obecnoś[ćc]|frekwencj|termin\s+egzamin|poprawk|ocen[ay]\s+końcow|warunkiem\s+zaliczenia)\b/i },
     { reason: "Ogłoszenie organizacyjne", rx: /\b(uwaga\s+organizacyjna|przerwa\s+\d+|do\s+zobaczenia|następnych\s+zajęciach|konsultacj|dyżur|sala\s+\d+|godz\.\s*\d+|proszę\s+o\s+przesłanie|mail|e-?mail|teams|moodle)\b/i },
@@ -12,6 +15,9 @@ window.Didici = window.Didici || {};
     { reason: "Numeracja slajdu / strony", rx: /^(slajd|strona|str\.|page)\s*\d+(\s*\/\s*\d+)?$/i }
   ];
 
+  /**
+   * Odczytuje tekst z przesłanego pliku PDF lub TXT.
+   */
   async function extractFromFile(file) {
     if (!file) throw new Error("Nie wybrano pliku.");
     const name = file.name || "";
@@ -57,6 +63,9 @@ window.Didici = window.Didici || {};
     return { text: fullText, format: "PDF", numPages: pdf.numPages };
   }
 
+  /**
+   * Lokalnie odfiltrowuje fragmenty organizacyjne i zbyt krótkie nagłówki.
+   */
   function cleanNoiseLocal(rawText) {
     const raw = String(rawText || "").replace(/\r\n/g, "\n").trim();
     const blocks = raw
@@ -93,6 +102,9 @@ window.Didici = window.Didici || {};
     };
   }
 
+  /**
+   * Tasuje opcje odpowiedzi A–D z zachowaniem flagi poprawnej odpowiedzi.
+   */
   function shuffleOptionsWithAnswer(options, correctIndex) {
     if (!Array.isArray(options) || options.length < 2) return null;
     const mapped = options.map((text, idx) => ({
@@ -106,6 +118,9 @@ window.Didici = window.Didici || {};
     return mapped;
   }
 
+  /**
+   * Buduje podstawowe fiszki lokalnie (tryb awaryjny lub bez klucza API).
+   */
   function buildLocalFlashcards(cleanText, limit) {
     const paragraphs = cleanText
       .split(/\n{2,}/)
@@ -134,8 +149,10 @@ window.Didici = window.Didici || {};
     });
   }
 
+  /**
+   * Wysyła zapytanie do Gemini API, próbując kolejno skonfigurowanych modeli.
+   */
   async function callGeminiWithRetry(prompt, apiKey, onToast) {
-const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const body = JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
@@ -145,7 +162,12 @@ const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMI
     });
 
     let lastError = null;
-    for (let attempt = 1; attempt <= 2; attempt++) {
+    for (const model of GEMINI_MODELS) {
+      const endpoint = [
+        "https:", "", "generativelanguage.googleapis.com",
+        "v1beta", "models", `${model}:generateContent?key=${encodeURIComponent(apiKey)}`
+      ].join("/");
+
       try {
         const res = await fetch(endpoint, {
           method: "POST",
@@ -154,7 +176,14 @@ const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMI
         });
         if (!res.ok) {
           const errText = await res.text().catch(() => "");
-          throw new Error(`Gemini API (${res.status}): ${errText.slice(0, 140)}`);
+          let shortMsg = `HTTP ${res.status}`;
+          try {
+            const parsedErr = JSON.parse(errText);
+            if (parsedErr?.error?.message) shortMsg = `${res.status}: ${parsedErr.error.message}`;
+          } catch (_) {}
+          lastError = new Error(shortMsg);
+          if (res.status === 404) continue;
+          throw lastError;
         }
         const json = await res.json();
         const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -162,15 +191,14 @@ const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMI
         return JSON.parse(text);
       } catch (err) {
         lastError = err;
-        if (attempt < 2) {
-          if (typeof onToast === "function") onToast("Ponawiam połączenie z Gemini API…", "info");
-          await new Promise((r) => setTimeout(r, 900));
-        }
       }
     }
-    throw lastError;
+    throw lastError || new Error("Nieznany błąd połączenia z Gemini API.");
   }
 
+  /**
+   * Czyści materiał i generuje talię pytań A–D przez Gemini AI (lub fiszki lokalne).
+   */
   async function cleanAndGenerateDeck({ rawText, apiKey, limit = 12, style = "zrozumienie", includeDates = false, includeNames = false, onToast } = {}) {
     const localReport = cleanNoiseLocal(rawText);
     const trimmedKey = String(apiKey || "").trim();
@@ -237,7 +265,7 @@ const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMI
     } catch (err) {
       console.warn("[Didici] Błąd Gemini API, przełączam na tryb lokalny:", err);
       if (typeof onToast === "function") {
-        onToast("Błąd połączenia z Gemini API — przełączono na tryb lokalnych Fiszek.", "warning");
+        onToast(`Błąd Gemini API (${err.message}) — przełączono na Fiszki.`, "warning");
       }
       return {
         mode: "flashcard-only",
