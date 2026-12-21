@@ -627,25 +627,37 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 9999px;
-  padding: 0.35rem;
+  width: 68px;
+  height: 68px;
+  margin: 0 auto;
+  border-radius: 0;           /* brak twardego ucinania gradientu */
   background: radial-gradient(
-    circle,
-    rgba(245, 214, 138, 0.22) 0%,
-    rgba(198, 152, 72, 0.08) 52%,
-    transparent 74%
+    circle closest-side,
+    rgba(245, 214, 138, 0.24) 0%,
+    rgba(198, 152, 72, 0.08) 55%,
+    rgba(198, 152, 72, 0) 100%
   );
+  overflow: visible;
 }
 
-.shelf-tile-icon-wrap[data-category="gem"],
 .shelf-tile-icon-wrap[data-category="minerals"],
 .shelf-tile-icon-wrap[data-category="mineraly"] {
   background: radial-gradient(
-    circle,
-    rgba(221, 191, 255, 0.36) 0%,
+    circle closest-side,
+    rgba(216, 180, 254, 0.42) 0%,
     rgba(168, 85, 247, 0.16) 52%,
-    transparent 74%
+    rgba(168, 85, 247, 0) 100%
   );
+}
+
+.shelf-tile-icon-wrap canvas {
+  position: relative;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  /* delikatny kontur świetlny oddzielający ciemne krawędzie sprite'a od tła */
+  filter: drop-shadow(0 0 6px rgba(216, 180, 254, 0.45));
 }
 
 /* =====================================================================
