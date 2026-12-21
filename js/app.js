@@ -307,4 +307,2404 @@ const AudioEngine = {
         this.ctx = new Ctx();
       }
       if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
-      return
+      return this.ctx;
+    } catch (_) { return null; }
+  },
+  playTone(freq, duration, type = "sine", gainPeak = 0.08, endFreq = null, delay = 0) {
+    if (!state.soundEnabled) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  },
+  plink() { this.playTone(620, 0.11, "triangle", 0.055, 760); },
+  drop() { this.playTone(340, 0.18, "sine", 0.08, 920); },
+  puff() {
+    if (!state.soundEnabled) return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.24), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 360;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.1, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.23);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+  },
+  woodThud() { this.playTone(155, 0.16, "triangle", 0.14, 58); },
+  feather() { this.playTone(784, 0.14, "sine", 0.05, 1046); },
+  rewardChord() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.playTone(f, 0.65, "triangle", 0.06, f * 1.005, i * 0.085)); },
+  stopAmbient() {
+    try { this.ambientSource?.stop(); } catch (_) {}
+    this.ambientSource = null;
+    this.ambientGain = null;
+  },
+  setAmbient(mode) {
+    this.stopAmbient();
+    if (mode === "off") return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const out = buf.getChannelData(0);
+    for (let i = 0; i < out.length; i++) out[i] = (Math.random() * 2 - 1) * 0.18;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = mode === "rain" ? "bandpass" : "lowpass";
+    filter.frequency.value = mode === "rain" ? 1150 : 260;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0.01, state.ambientVolume) * 0.18;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+    this.ambientSource = src;
+    this.ambientGain = gain;
+  },
+  updateAmbientVolume() {
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setTargetAtTime(Math.max(0.001, state.ambientVolume) * 0.18, this.ctx.currentTime, 0.08);
+    }
+  }
+};
+
+function playSound(name) {
+  if (name === "puff") AudioEngine.puff();
+  else if (name === "chord") AudioEngine.rewardChord();
+  else if (name === "drop") AudioEngine.drop();
+  else if (name === "woodThud") AudioEngine.woodThud();
+  else if (name === "feather") AudioEngine.feather();
+  else AudioEngine.plink();
+}
+
+/* ===================================================================
+   3. POMOCNIKI DANYCH, BEZPIECZNE FORMATOWANIE, TOASTY, DIALOGI I FX
+   =================================================================== */
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatRichContent(rawText) {
+  const safe = escapeHtml(String(rawText || "").replace(/\r\n/g, "\n").trim());
+  if (!safe) return "";
+
+  // Rozbij inline punktory "•" na osobne wiersze, jeśli występują w środku bloku
+  const normalized = safe.replace(/\s*•\s+/g, "\n• ");
+  const lines = normalized.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+
+  const htmlParts = [];
+  let listItems = [];
+
+  const flushList = () => {
+    if (listItems.length) {
+      htmlParts.push(`<ul class="alch-rich-list">${listItems.join("")}</ul>`);
+      listItems = [];
+    }
+  };
+
+  for (const line of lines) {
+    if (/^(?:•|-)\s+/.test(line)) {
+      const itemText = line.replace(/^(?:•|-)\s+/, "").trim();
+      if (itemText) listItems.push(`<li>${itemText}</li>`);
+    } else {
+      flushList();
+      htmlParts.push(`<p>${line}</p>`);
+    }
+  }
+  flushList();
+
+  return `<div class="alch-rich-body">${htmlParts.join("")}</div>`;
+}
+
+function getAllShelves() {
+  const merged = PRELOADED_LIBRARY.map((sh) => ({
+    ...sh,
+    books: sh.books.map((b) => {
+      const ov = state.preloadedOverrides[b.id] || {};
+      const chunks = normalizeBookChunks({ ...b, ...ov });
+      return {
+        ...b,
+        title: ov.title || b.title,
+        chunks,
+        lastCleaningReport: ov.lastCleaningReport || b.lastCleaningReport || null
+      };
+    })
+  }));
+  state.userShelves.forEach((sh) => {
+    if (!merged.some((m) => m.id === sh.id)) {
+      merged.push({
+        ...sh,
+        isPreloaded: false,
+        books: (sh.books || []).map((b) => ({ ...b, chunks: normalizeBookChunks(b) }))
+      });
+    }
+  });
+  return merged;
+}
+
+function getSpecimensForShelf(shelfId) {
+  return SPECIMEN_CATALOG.filter((s) => s.category === shelfId);
+}
+
+function findBookById(bookId) {
+  if (!bookId) return null;
+  for (const sh of getAllShelves()) {
+    const book = sh.books.find((b) => b.id === bookId);
+    if (book) return { book, shelf: sh };
+  }
+  return null;
+}
+
+function ensureActiveBookValid() {
+  if (findBookById(state.activeBookId)) return;
+  for (const sh of getAllShelves()) {
+    if (sh.books.length) {
+      state.activeBookId = sh.books[0].id;
+      return;
+    }
+  }
+  state.activeBookId = null;
+}
+
+function getQuizzesForSource(sourceType, sourceId) {
+  return (state.savedQuizzes || []).filter((q) => q.sourceType === sourceType && q.sourceId === sourceId);
+}
+
+function getBookCleanSourceText(book) {
+  if (!book) return "";
+  if (book.lastCleaningReport?.cleanText) return book.lastCleaningReport.cleanText;
+  return (book.chunks || []).map((c) => `${c.title}: ${c.content}`).join("\n\n");
+}
+
+function getNotebookSourceText() {
+  return (state.notes || []).map((n) => `${n.title}\n${n.content}`).join("\n\n");
+}
+
+function showToast(message, type = "info") {
+  const box = document.getElementById("toastContainer");
+  if (!box) return;
+  const el = document.createElement("div");
+  const styles = {
+    success: "bg-[#243d28] border-[#6fa175] text-[#f2f7ec]",
+    warning: "bg-[#4a2b4f] border-[#b27cd4] text-[#f8edff]",
+    error: "bg-[#4c201e] border-[#c4635c] text-[#ffeceb]",
+    info: "bg-[#2c1d13] border-[#c69848] text-[#f7ebd0]"
+  };
+  el.className = `toast-item rounded-xl border px-3.5 py-2.5 shadow-2xl text-xs sm:text-sm font-medium ${styles[type] || styles.info}`;
+  el.textContent = message;
+  box.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    setTimeout(() => el.remove(), 260);
+  }, 3600);
+}
+
+// Eksport toastu dla skryptu diagnostycznego w index.html (Faza 2)
+window.showDidiciToast = showToast;
+
+function promptMissingApiKey() {
+  showToast("Brak klucza Gemini API — kliknij przycisk „api” w górnym pasku i wklej swój klucz.", "warning");
+  const btn = document.getElementById("apiMenuBtn");
+  const bar = document.getElementById("apiKeyBar");
+  if (btn) {
+    btn.classList.remove("api-pulse");
+    void btn.offsetWidth;
+    btn.classList.add("api-pulse");
+  }
+  if (bar && bar.classList.contains("hidden")) {
+    bar.classList.remove("hidden");
+    btn?.classList.add("is-open");
+    document.getElementById("globalApiKeyInput")?.focus();
+  }
+}
+
+function exportQuizToTxt(quiz) {
+  if (!quiz || !window.Didici?.PdfAI?.formatQuizAsTxt) {
+    showToast("Nie udało się wyeksportować testu.", "error");
+    return;
+  }
+  const txt = window.Didici.PdfAI.formatQuizAsTxt(quiz);
+  const blob = new Blob(["\uFEFF" + txt], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const safeName = String(quiz.sourceTitle || "test-didici")
+    .toLowerCase()
+    .replace(/[^a-z0-9ąćęłńóśźż_-]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || "test-didici";
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${safeName}-test.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("Pobrano plik testu (.txt).", "success");
+}
+
+function openDialogModal({ title, message, showInput = false, defaultValue = "", confirmLabel = "Zatwierdź", danger = false }) {
+  return new Promise((resolve) => {
+    activeDialogResolver = resolve;
+    document.getElementById("dialogModalTitle").textContent = title;
+    document.getElementById("dialogModalMessage").textContent = message;
+    const inp = document.getElementById("dialogModalInput");
+    inp.classList.toggle("hidden", !showInput);
+    if (showInput) {
+      inp.value = defaultValue;
+      setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    }
+    const okBtn = document.getElementById("dialogConfirmBtn");
+    okBtn.textContent = confirmLabel;
+    okBtn.className = danger ? "alch-btn alch-btn-danger text-xs sm:text-sm" : "alch-btn alch-btn-gold text-xs sm:text-sm";
+    document.getElementById("dialogModal").classList.remove("hidden");
+  });
+}
+
+function closeDialogModal(result) {
+  document.getElementById("dialogModal").classList.add("hidden");
+  const r = activeDialogResolver;
+  activeDialogResolver = null;
+  if (r) r(result);
+}
+
+/* Lot iskier po łuku do środka #workshopCanvas (Faza 2) */
+function launchSparksToWorkshop(sourceEl, count = 4) {
+  const layer = document.getElementById("sparkLayer");
+  const canvas = document.getElementById("workshopCanvas");
+  if (!layer || !canvas) return;
+
+  const targetRect = canvas.getBoundingClientRect();
+  if (targetRect.width < 10) return;
+
+  const srcRect = sourceEl
+    ? sourceEl.getBoundingClientRect()
+    : { left: window.innerWidth / 2, top: window.innerHeight * 0.7, width: 0, height: 0 };
+
+  const startX = srcRect.left + srcRect.width / 2;
+  const startY = srcRect.top + srcRect.height / 2;
+  const endX = targetRect.left + targetRect.width / 2;
+  const endY = targetRect.top + targetRect.height * 0.58;
+
+  for (let i = 0; i < count; i++) {
+    const spark = document.createElement("span");
+    spark.className = "spark-pixel";
+    layer.appendChild(spark);
+
+    const cpX = (startX + endX) / 2 + (Math.random() - 0.5) * 140;
+    const cpY = Math.min(startY, endY) - 60 - Math.random() * 60;
+    const duration = 480 + i * 55;
+    const startTime = performance.now() + i * 35;
+
+    function step(now) {
+      const t = (now - startTime) / duration;
+      if (t < 0) {
+        requestAnimationFrame(step);
+        return;
+      }
+      if (t >= 1) {
+        spark.remove();
+        if (i === count - 1) workshopEffects.flashAlpha = 0.85;
+        return;
+      }
+      const u = 1 - t;
+      const x = u * u * startX + 2 * u * t * cpX + t * t * endX;
+      const y = u * u * startY + 2 * u * t * cpY + t * t * endY;
+      spark.style.transform = `translate(${x}px, ${y}px) scale(${1 - t * 0.35})`;
+      spark.style.opacity = String(1 - t * 0.25);
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+}
+
+function triggerWrongSmokePuff() {
+  workshopEffects.smokeAlpha = 0.9;
+  playSound("puff");
+}
+
+function launchPuffCloud(targetEl) {
+  const rect = targetEl ? targetEl.getBoundingClientRect() : { left: window.innerWidth / 2, top: window.innerHeight / 2, width: 0 };
+  const layer = document.getElementById("sparkLayer");
+  if (!layer) return;
+  const tag = document.createElement("div");
+  tag.className = "fx-particle font-display text-lg text-[#d8b4fe] drop-shadow";
+  tag.textContent = "puf!";
+  tag.style.left = `${rect.left + rect.width / 2}px`;
+  tag.style.top = `${rect.top}px`;
+  layer.appendChild(tag);
+  tag.animate(
+    [
+      { transform: "translate(-50%, 0) scale(0.95)", opacity: 1 },
+      { transform: "translate(-50%, -42px) scale(1.12)", opacity: 0 }
+    ],
+    { duration: 720, fill: "forwards" }
+  ).onfinish = () => tag.remove();
+}
+
+async function safeCopyToClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch (_) {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
+/* ===================================================================
+   4. SPRITY, PALETA MINERAŁÓW, USUWANIE RÓŻOWEGO TŁA I CANVAS 16:9
+   =================================================================== */
+function drawProceduralSpecimen(ctx, sp, size, frame) {
+  const p = size / 16;
+  const bob = frame % 2 === 1 ? -0.5 : 0;
+  const px = (x, y, w, h, col) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(Math.round(x * p), Math.round(y * p), Math.max(1, Math.round(w * p)), Math.max(1, Math.round(h * p)));
+  };
+
+  if (sp.category === "plant") {
+    px(5, 11, 6, 4, "#9e5435");
+    px(7.4, 7 + bob, 1.2, 3.2, "#3f7a47");
+    px(5.2, 3.2 + bob, 5.6, 4.2, sp.color);
+    px(6.8, 4.4 + bob, 2.4, 1.8, sp.accent);
+  } else if (sp.category === "gem") {
+    // Rozjaśniony kryształ o wyraźnym fioletowym konturze (Faza 1)
+    const baseCol = sp.id === "gem_0" ? MINERAL_PALETTE.base : sp.color;
+    const midCol = sp.id === "gem_0" ? MINERAL_PALETTE.mid : sp.color;
+    const lightCol = sp.id === "gem_0" ? MINERAL_PALETTE.light : sp.accent;
+    px(3.5, 12.2, 9, 2.2, "#64566e");
+    px(4.5, 11.4, 7, 1.2, "#877694");
+    // Kontur kryształu
+    px(4.5, 4.2 + bob, 7, 7.6, MINERAL_PALETTE.outline);
+    px(6, 2.4 + bob, 4, 2.4, MINERAL_PALETTE.outline);
+    // Wnętrze i fasetki
+    px(5.3, 4.8 + bob, 5.4, 6.4, baseCol);
+    px(6.5, 3.2 + bob, 3, 2, midCol);
+    px(5.8, 4.6 + bob, 2.2, 5.2, lightCol);
+    px(6.2, 3.6 + bob, 1.4, 2, MINERAL_PALETTE.highlight);
+    // Chłodny boczny kryształ kwarcu
+    px(2.4, 7.6 + bob, 2.6, 4.4, MINERAL_PALETTE.outline);
+    px(3, 8.2 + bob, 1.5, 3.2, MINERAL_PALETTE.accent);
+  } else if (sp.category === "butterfly") {
+    const wy = frame % 2 === 0 ? 0 : 0.9;
+    px(7.5, 4.5 + bob, 1, 7.2, "#2f2119");
+    px(2.2, 3.5 + wy + bob, 5.2, 4.8, sp.color);
+    px(8.6, 3.5 + wy + bob, 5.2, 4.8, sp.color);
+    px(3.4, 4.7 + wy + bob, 2, 2, sp.accent);
+    px(10.6, 4.7 + wy + bob, 2, 2, sp.accent);
+  } else {
+    px(6.3, 8.2, 3.4, 6.2, "#e8d8b7");
+    px(3, 5 + bob, 10, 3.8, sp.color);
+    px(7.6, 4.2 + bob, 1.6, 1.3, sp.accent);
+  }
+}
+
+function drawSpecimenSprite(canvas, sp, frame = 0, locked = false, isRare = false) {
+  if (!canvas || !sp) return;
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = false;
+  ctx.save();
+  if (locked) {
+    ctx.globalAlpha = 0.22;
+    try { ctx.filter = "brightness(0.18) saturate(0)"; } catch (_) {}
+  }
+  ctx.translate(w / 2, h / 2 + (locked ? 0 : Math.sin(frame * 1.1) * 2.5));
+  const tile = assets.sprites[sp.category]?.[sp.slot];
+  if (tile && tile.width > 0) {
+    const maxD = w * 0.78;
+    ctx.drawImage(tile, -maxD / 2, -maxD / 2, maxD, maxD);
+  } else {
+    ctx.translate(-w * 0.39, -h * 0.39);
+    drawProceduralSpecimen(ctx, sp, w * 0.78, frame);
+  }
+  ctx.restore();
+  if (!locked && isRare) {
+    ctx.strokeStyle = "#ffe494";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+  }
+}
+
+function getNextSpecimenForShelf(shelfId) {
+  const cat = getSpecimensForShelf(shelfId);
+  if (!cat.length) return SPECIMEN_CATALOG[0];
+  return cat.find((s) => !state.discovered[s.id]) || cat[state.stars % cat.length];
+}
+
+function getCurrentGrowthStage() {
+  if (state.session.view === "reward") return 4;
+  if (state.session.view === "phase2") {
+    const r = state.session.quizDoneCount / Math.max(1, state.session.quizTotalCount);
+    return r >= 0.75 ? 4 : r >= 0.45 ? 3 : 2;
+  }
+  if (state.session.view === "phase1") {
+    const r = state.session.readCompleted.length / Math.max(1, state.session.chunks.length);
+    return r >= 0.75 ? 4 : r >= 0.45 ? 3 : r >= 0.2 ? 2 : 1;
+  }
+  return 1;
+}
+
+function drawWorkshopFlame(ctx, w, h, t) {
+  const tier = workshopEffects.flameTier;
+  const cx = w * 0.5;
+  const baseY = h * 0.78;
+  const sway = Math.sin(t * 0.008) * (w * 0.006);
+  const pulse = 0.88 + 0.16 * Math.sin(t * 0.011);
+  const radius = Math.round(w * (tier === 2 ? 0.042 : tier === 1 ? 0.036 : 0.03) * pulse);
+
+  let outerCol = "rgba(245, 166, 35, 0.72)";
+  let innerCol = "rgba(255, 224, 130, 0.92)";
+  let glowCol = "rgba(245, 166, 35, 0.25)";
+
+  if (tier === 1) {
+    outerCol = "rgba(56, 189, 248, 0.78)";
+    innerCol = "rgba(224, 242, 254, 0.94)";
+    glowCol = "rgba(56, 189, 248, 0.32)";
+  } else if (tier === 2) {
+    outerCol = "rgba(168, 85, 247, 0.8)";
+    innerCol = "rgba(245, 214, 138, 0.96)";
+    glowCol = "rgba(192, 132, 252, 0.38)";
+  }
+
+  ctx.save();
+  const halo = ctx.createRadialGradient(cx, baseY - radius * 0.2, 2, cx, baseY - radius * 0.2, radius * 2.5);
+  halo.addColorStop(0, glowCol);
+  halo.addColorStop(1, "transparent");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, baseY - radius * 0.2, radius * 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = outerCol;
+  ctx.beginPath();
+  ctx.moveTo(cx - radius * 0.7, baseY);
+  ctx.quadraticCurveTo(cx - radius * 0.5, baseY - radius, cx + sway, baseY - radius * 1.45);
+  ctx.quadraticCurveTo(cx + radius * 0.5, baseY - radius, cx + radius * 0.7, baseY);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = innerCol;
+  ctx.beginPath();
+  ctx.moveTo(cx - radius * 0.34, baseY);
+  ctx.quadraticCurveTo(cx, baseY - radius * 0.92, cx + sway * 0.6, baseY - radius * 0.95);
+  ctx.quadraticCurveTo(cx + radius * 0.2, baseY - radius * 0.4, cx + radius * 0.34, baseY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawWorkshopCanvas(t) {
+  const canvas = document.getElementById("workshopCanvas");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 10) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const nextW = Math.round(rect.width * dpr);
+  const nextH = Math.round(rect.height * dpr);
+  if (canvas.width !== nextW || canvas.height !== nextH) {
+    canvas.width = nextW;
+    canvas.height = nextH;
+  }
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  if (assets.bgImg?.naturalWidth > 0) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(assets.bgImg, 0, 0, w, h);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#1d140f");
+    g.addColorStop(0.7, "#352318");
+    g.addColorStop(1, "#24160d");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#121c3c";
+    ctx.fillRect(w * 0.625, h * 0.11, w * 0.25, h * 0.44);
+  }
+
+  // Gwiazdki wyłącznie w szybie okna
+  const winX = w * 0.625;
+  const winY = h * 0.11;
+  const winW = w * 0.25;
+  const winH = h * 0.44;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(winX, winY, winW, winH);
+  ctx.clip();
+  for (let i = 0; i < Math.min(workshopStarsSeed.length, state.stars); i++) {
+    const s = workshopStarsSeed[i];
+    ctx.fillStyle = `rgba(255,232,155,${0.55 + 0.45 * Math.sin(t * 0.004 + s.phase)})`;
+    ctx.beginPath();
+    ctx.arc(winX + s.rx * winW, winY + s.ry * winH, s.size * (w / 520), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Płomień pod kociołkiem reagujący na serię (kamienie milowe co 5 i 10)
+  drawWorkshopFlame(ctx, w, h, t);
+
+  // Rosnący okaz na środku stołu (ostry pixel-art: imageSmoothingEnabled = false)
+  const stage = getCurrentGrowthStage();
+  const sp = state.session.pendingReward?.specimen || getNextSpecimenForShelf(state.activeShelfId);
+  const spCanvas = document.createElement("canvas");
+  spCanvas.width = 96;
+  spCanvas.height = 96;
+  drawSpecimenSprite(spCanvas, sp, Math.floor(t / 350), false, stage === 4 && state.streak >= 3);
+  const spSize = Math.round(h * (0.21 + stage * 0.038));
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  try {
+    ctx.filter = stage === 4 ? "none" : `blur(${(4 - stage) * 1.4}px) brightness(${0.28 + stage * 0.18})`;
+  } catch (_) {}
+  ctx.drawImage(spCanvas, Math.round(w * 0.5 - spSize / 2), Math.round(h * 0.655 - spSize), spSize, spSize);
+  ctx.restore();
+
+  // Reakcja chowańca (świetlisty ognik) przy kamieniach milowych
+  if (t < workshopEffects.familiarBoostUntil) {
+    const angle = t * 0.009;
+    const fx = w * 0.5 + Math.cos(angle) * (w * 0.14);
+    const fy = h * 0.46 + Math.sin(angle * 1.7) * (h * 0.08);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = workshopEffects.flameTier >= 2 ? "#f5d68a" : "#7dd3fc";
+    const sq = Math.max(4, Math.round(w * 0.015));
+    ctx.fillRect(Math.round(fx - sq / 2), Math.round(fy - sq / 2), sq, sq);
+    ctx.restore();
+  }
+
+  // Rozbłysk kociołka po dotarciu iskier
+  if (workshopEffects.flashAlpha > 0.01) {
+    ctx.save();
+    const cx = w * 0.5;
+    const cy = h * 0.58;
+    const r = Math.min(w, h) * 0.45;
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    grad.addColorStop(0, `rgba(255, 240, 170, ${workshopEffects.flashAlpha * 0.72})`);
+    grad.addColorStop(0.55, `rgba(245, 185, 66, ${workshopEffects.flashAlpha * 0.25})`);
+    grad.addColorStop(1, "transparent");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+    workshopEffects.flashAlpha = Math.max(0, workshopEffects.flashAlpha - 0.04);
+  }
+
+  // Delikatne fioletowe „puf” dymu po błędnej odpowiedzi w quizie
+  if (workshopEffects.smokeAlpha > 0.01) {
+    ctx.save();
+    const cx = w * 0.5;
+    const cy = h * 0.54 - (1 - workshopEffects.smokeAlpha) * (h * 0.14);
+    const r = Math.min(w, h) * 0.24;
+    const smoke = ctx.createRadialGradient(cx, cy, 6, cx, cy, r);
+    smoke.addColorStop(0, `rgba(196, 154, 245, ${workshopEffects.smokeAlpha * 0.48})`);
+    smoke.addColorStop(1, "transparent");
+    ctx.fillStyle = smoke;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    workshopEffects.smokeAlpha = Math.max(0, workshopEffects.smokeAlpha - 0.032);
+  }
+}
+
+function startWorkshopLoop() {
+  if (workshopRafId) return;
+  const tick = (now) => {
+    if (state.activeTab === "pracownia") drawWorkshopCanvas(now);
+    workshopRafId = requestAnimationFrame(tick);
+  };
+  workshopRafId = requestAnimationFrame(tick);
+}
+
+function startCollectionAnimator() {
+  if (collectionAnimTimerId) return;
+  collectionAnimTimerId = setInterval(() => {
+    collectionFrame = (collectionFrame + 1) % 12;
+    if (state.activeTab === "kolekcja") {
+      document.querySelectorAll("canvas[data-specimen-id]").forEach((cv) => {
+        const id = cv.getAttribute("data-specimen-id");
+        const sp = SPECIMEN_CATALOG.find((s) => s.id === id);
+        if (sp) drawSpecimenSprite(cv, sp, collectionFrame, !state.discovered[id], !!state.discovered[id]?.isRare);
+      });
+    }
+  }, 360);
+}
+
+function removeSpriteBackground(canvas) {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const w = canvas.width;
+  const h = canvas.height;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + (w - 1)) * 4];
+  let bgR = 0, bgG = 0, bgB = 0;
+  corners.forEach((idx) => {
+    bgR += data[idx];
+    bgG += data[idx + 1];
+    bgB += data[idx + 2];
+  });
+  bgR /= 4;
+  bgG /= 4;
+  bgB /= 4;
+
+  const isBgColor = (r, g, b) => {
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    if (dist < 145) return true;
+    if (r > 150 && b > 140 && g < 120 && r - g > 50 && b - g > 45) return true;
+    return false;
+  };
+
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const enqueue = (x, y) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const p = y * w + x;
+    if (visited[p]) return;
+    const i = p * 4;
+    if (!isBgColor(data[i], data[i + 1], data[i + 2])) return;
+    visited[p] = 1;
+    queue[tail++] = p;
+  };
+
+  for (let x = 0; x < w; x++) { enqueue(x, 0); enqueue(x, h - 1); }
+  for (let y = 0; y < h; y++) { enqueue(0, y); enqueue(w - 1, y); }
+
+  while (head < tail) {
+    const p = queue[head++];
+    const x = p % w;
+    const y = (p / w) | 0;
+    data[p * 4 + 3] = 0;
+    enqueue(x + 1, y);
+    enqueue(x - 1, y);
+    enqueue(x, y + 1);
+    enqueue(x, y - 1);
+  }
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (r > 210 && b > 190 && g < 75) data[i + 3] = 0;
+  }
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const p = y * w + x;
+      const i = p * 4;
+      if (data[i + 3] === 0) continue;
+      const nearTransparent =
+        data[(p - 1) * 4 + 3] === 0 || data[(p + 1) * 4 + 3] === 0 ||
+        data[(p - w) * 4 + 3] === 0 || data[(p + w) * 4 + 3] === 0;
+      if (nearTransparent) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        if (r > g + 25 && b > g + 20) data[i + 3] = 0;
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  return canvas;
+}
+
+async function initExternalAssets() {
+  const loadFile = (key) => new Promise((res) => {
+    const url = getAssetUrl(key);
+    if (!url) return res(null);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => res(img);
+    img.onerror = () => res(null);
+    img.src = url;
+  });
+
+  const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
+    loadFile("background"), loadFile("shelf"), loadFile("plant"),
+    loadFile("gem"), loadFile("butterfly"), loadFile("shroom")
+  ]);
+
+  if (bg) assets.bgImg = bg;
+  if (shelf) assets.shelfImg = shelf;
+
+  [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([key, img]) => {
+    if (!img || !img.naturalWidth) return;
+    const cols = 3, rows = 2;
+    const cw = Math.floor(img.naturalWidth / cols);
+    const ch = Math.floor(img.naturalHeight / rows);
+    const slices = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cv = document.createElement("canvas");
+        cv.width = cw;
+        cv.height = ch;
+        cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
+        removeSpriteBackground(cv);
+        slices.push(cv);
+      }
+    }
+    assets.sprites[key] = slices;
+  });
+
+  renderStartShelfTiles();
+  renderNextSpecimenTarget();
+  renderPracownia();
+  if (state.activeTab === "kolekcja") renderCollectionShelves();
+}
+
+/* ===================================================================
+   5. GLOBALNY PASEK KLUCZA API I NAWIGACJA
+   =================================================================== */
+function updateApiKeyUI() {
+  const hasKey = Boolean(String(state.geminiApiKey || "").trim());
+  const btn = document.getElementById("apiMenuBtn");
+  const dot = document.getElementById("apiStatusDot");
+  const inp = document.getElementById("globalApiKeyInput");
+  const statusEl = document.getElementById("apiKeyStatusText");
+
+  if (btn) btn.classList.toggle("has-key", hasKey);
+  if (dot) dot.classList.toggle("is-active", hasKey);
+  if (inp && document.activeElement !== inp) inp.value = state.geminiApiKey || "";
+  if (statusEl) {
+    statusEl.textContent = hasKey ? "Klucz API zapisany i gotowy" : "Brak zapisanego klucza";
+    statusEl.className = hasKey ? "text-[11px] text-[#8be09b] mr-auto" : "text-[11px] text-[#cbb48c] mr-auto";
+  }
+}
+
+function updateHeaderCountersAndTabs() {
+  document.getElementById("navCollectionCount").textContent = `${Object.keys(state.discovered).length}/24`;
+  document.getElementById("navNotesCount").textContent = `${state.notes.length}`;
+  document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === state.activeTab));
+  document.getElementById("viewPracownia").classList.toggle("hidden", state.activeTab !== "pracownia");
+  document.getElementById("viewKolekcja").classList.toggle("hidden", state.activeTab !== "kolekcja");
+  document.getElementById("viewBiblioteka").classList.toggle("hidden", state.activeTab !== "biblioteka");
+  document.getElementById("viewNotatki").classList.toggle("hidden", state.activeTab !== "notatki");
+  updateApiKeyUI();
+  updateSoundPopoverUI();
+}
+
+function updateSoundPopoverUI() {
+  const btn = document.getElementById("uiSoundToggleBtn");
+  btn.textContent = state.soundEnabled ? "Włączone" : "Wyłączone";
+  document.getElementById("soundIconWave1").style.opacity = state.soundEnabled ? "1" : "0.15";
+  document.getElementById("soundIconWave2").style.opacity = state.soundEnabled ? "1" : "0.15";
+  document.querySelectorAll("#ambientOptions button").forEach((b) => {
+    b.className = b.dataset.ambient === state.ambientMode
+      ? "w-full text-left text-xs px-2.5 py-2 rounded-lg border border-[#e3b557] bg-[#4a321e] text-[#ffeaad] font-bold cursor-pointer"
+      : "w-full text-left text-xs px-2.5 py-2 rounded-lg border border-[#563a25] bg-[#1e140e] text-[#d6c29d] cursor-pointer";
+  });
+  document.getElementById("ambientVolumeSlider").value = Math.round(state.ambientVolume * 100);
+}
+
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  AudioEngine.plink();
+  updateHeaderCountersAndTabs();
+  if (tabName === "pracownia") renderPracownia();
+  if (tabName === "kolekcja") renderCollectionShelves();
+  if (tabName === "biblioteka") renderLibraryShelves();
+  if (tabName === "notatki") renderNotesView();
+  saveStateToStorage();
+}
+
+/* ===================================================================
+   6. PRACOWNIA: START, CEL POLOWANIA, NAUKA / FISZKI, QUIZ I UNBOXING
+   =================================================================== */
+function syncCompactWorkshopMobile(studioState) {
+  const panel = document.getElementById("workshopCanvasPanel");
+  if (!panel) return;
+  const isCompact = studioState === "phase1" || studioState === "phase2";
+  panel.classList.toggle("is-study-compact", isCompact);
+}
+
+function setStudioState(viewName) {
+  state.session.view = viewName;
+  syncCompactWorkshopMobile(viewName);
+  renderPracownia();
+}
+
+function updateWorkshopPills() {
+  const streakEl = document.getElementById("pillStreakText");
+  const starsEl = document.getElementById("pillStarsText");
+  const stageEl = document.getElementById("pillStage");
+  if (streakEl) streakEl.textContent = `Płomień: ${state.streak}`;
+  if (starsEl) starsEl.textContent = `${state.stars}`;
+  if (stageEl) {
+    const meta = SHELF_META[state.activeShelfId] || SHELF_META.plant;
+    stageEl.textContent = `${meta.name} • ${getCurrentGrowthStage()}/4`;
+  }
+}
+
+function renderStartDeckSelect() {
+  ensureActiveBookValid();
+  const sel = document.getElementById("startDeckSelect");
+  if (!sel) return;
+  sel.innerHTML = "";
+  for (const sh of getAllShelves()) {
+    if (!sh.books.length) continue;
+    const grp = document.createElement("optgroup");
+    grp.label = sh.name;
+    sh.books.forEach((b) => {
+      const opt = document.createElement("option");
+      opt.value = b.id;
+      opt.textContent = `${b.title} (${b.chunks.length} fragmentów)`;
+      opt.selected = b.id === state.activeBookId;
+      grp.appendChild(opt);
+    });
+    sel.appendChild(grp);
+  }
+}
+
+function renderStartShelfTiles() {
+  const box = document.getElementById("startShelfTiles");
+  if (!box) return;
+  box.innerHTML = "";
+  SHELF_ORDER.forEach((cat) => {
+    const meta = SHELF_META[cat];
+    const owned = getSpecimensForShelf(cat).filter((s) => state.discovered[s.id]).length;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `rounded-xl p-2.5 border text-center cursor-pointer flex flex-col items-center gap-1.5 transition-colors ${state.activeShelfId === cat ? "bg-[#3f2a1b] border-[#f0c259]" : "bg-[#1f150f] border-[#593c27] hover:border-[#8a613c]"}`;
+    btn.innerHTML = `<div class="shelf-tile-icon-wrap" data-category="${escapeHtml(cat)}"><canvas width="48" height="48" class="w-12 h-12 pixelated"></canvas></div><span class="font-display text-sm text-[#f7dda0]">${escapeHtml(meta.name)}</span><span class="text-[11px] text-[#d9c192]">${owned}/6</span>`;
+    btn.addEventListener("click", () => {
+      state.activeShelfId = cat;
+      AudioEngine.plink();
+      renderStartShelfTiles();
+      renderNextSpecimenTarget();
+      updateWorkshopPills();
+      saveStateToStorage();
+    });
+    box.appendChild(btn);
+    drawSpecimenSprite(btn.querySelector("canvas"), getNextSpecimenForShelf(cat), 0, false, false);
+  });
+}
+
+function renderNextSpecimenTarget() {
+  const shelfId = state.activeShelfId || "plant";
+  const shelfMeta = SHELF_META[shelfId] || SHELF_META.plant;
+  const shelfSpecimens = getSpecimensForShelf(shelfId);
+  const discoveredCount = shelfSpecimens.filter((sp) => Boolean(state.discovered[sp.id])).length;
+  const nextSpecimen = shelfSpecimens.find((sp) => !state.discovered[sp.id]) || shelfSpecimens[0];
+  const isComplete = discoveredCount >= shelfSpecimens.length;
+
+  const nameEl = document.getElementById("nextSpecimenShelfName");
+  const pillEl = document.getElementById("nextSpecimenProgressPill");
+  const qMarkEl = document.getElementById("nextSpecimenQuestionMark");
+  const canvas = document.getElementById("nextSpecimenSilhouette");
+
+  if (nameEl) nameEl.textContent = shelfMeta.name;
+  if (pillEl) pillEl.textContent = `${discoveredCount}/${shelfSpecimens.length}`;
+  if (qMarkEl) qMarkEl.classList.toggle("hidden", isComplete);
+  if (canvas) {
+    canvas.classList.toggle("specimen-silhouette", !isComplete);
+    if (nextSpecimen) drawSpecimenSprite(canvas, nextSpecimen, 0, false, isComplete);
+  }
+}
+
+function renderPracownia() {
+  const v = state.session.view;
+  syncCompactWorkshopMobile(v);
+  document.getElementById("studioStateStart").classList.toggle("hidden", v !== "start");
+  document.getElementById("studioStatePhase1").classList.toggle("hidden", v !== "phase1");
+  document.getElementById("studioStatePhase2").classList.toggle("hidden", v !== "phase2");
+  document.getElementById("studioStateReward").classList.toggle("hidden", v !== "reward");
+  updateWorkshopPills();
+  if (v === "start") {
+    renderStartDeckSelect();
+    renderStartShelfTiles();
+    renderNextSpecimenTarget();
+  }
+  if (v === "phase1") renderStudyChunkCard();
+  if (v === "phase2") renderPhase2Step();
+  if (v === "reward") renderRewardCard();
+}
+
+function launchStudySession(bookId) {
+  const found = findBookById(bookId || state.activeBookId);
+  if (!found || !found.book.chunks?.length) {
+    showToast("Wybierz księgę zawierającą fragmenty wiedzy.", "warning");
+    return;
+  }
+  state.activeBookId = found.book.id;
+  state.activeTab = "pracownia";
+  lastChargedChunkKey = null;
+  state.session = {
+    ...createDefaultState().session,
+    view: "phase1",
+    bookId: found.book.id,
+    shelfId: state.activeShelfId,
+    chunks: found.book.chunks.map((c) => ({ ...c })),
+    readIndex: 0,
+    readCompleted: [],
+    flashcardContentRevealed: false
+  };
+  updateHeaderCountersAndTabs();
+  renderPracownia();
+  saveStateToStorage();
+}
+
+function launchSavedQuizSession(quiz) {
+  if (!quiz || !Array.isArray(quiz.questions) || !quiz.questions.length) {
+    showToast("Ten test nie zawiera pytań.", "warning");
+    return;
+  }
+  state.activeTab = "pracownia";
+  state.session = {
+    ...createDefaultState().session,
+    view: "phase2",
+    bookId: quiz.sourceType === "book" ? quiz.sourceId : null,
+    shelfId: state.activeShelfId,
+    activeQuiz: quiz,
+    quizQueue: quiz.questions.map((q, idx) => ({ questionObj: q, originalIndex: idx, isRetry: false })),
+    quizDoneCount: 0,
+    quizTotalCount: quiz.questions.length,
+    quizMistakes: 0,
+    quizCorrectCount: 0,
+    quizRuneStates: new Array(quiz.questions.length).fill(""),
+    quizBonusStarAwarded: false,
+    currentFeedback: null
+  };
+  document.getElementById("quizConfigModal").classList.add("hidden");
+  updateHeaderCountersAndTabs();
+  renderPracownia();
+}
+
+function updateGoldenFeatherUI(isSaved) {
+  const btn = document.getElementById("goldenFeatherBtn");
+  if (!btn) return;
+  if (isSaved) {
+    btn.innerHTML = `${UI_ICONS.check}<span>Zapisano w notatkach</span>`;
+    btn.classList.remove("alch-btn-gold");
+    btn.classList.add("alch-btn-saved");
+  } else {
+    btn.innerHTML = `${UI_ICONS.feather}<span>Zapisz do notatek</span>`;
+    btn.classList.remove("alch-btn-saved");
+    btn.classList.add("alch-btn-gold");
+  }
+}
+
+function updateFlashcardActionsUI(allDone) {
+  const repeatBtn = document.getElementById("phase1RepeatLaterBtn");
+  const didiciBtn = document.getElementById("phase1DidiciBtn");
+  const didiciLabel = document.getElementById("phase1DidiciLabel");
+  const nextNeutralBtn = document.getElementById("phase1NextNeutralBtn");
+  const finishBtn = document.getElementById("finishStudyRewardBtn");
+
+  didiciBtn.classList.toggle("hidden", allDone);
+  finishBtn.classList.toggle("hidden", !allDone);
+  if (nextNeutralBtn) nextNeutralBtn.classList.toggle("hidden", allDone);
+
+  if (allDone) {
+    repeatBtn.classList.add("hidden");
+    return;
+  }
+
+  const isFlashcards = state.studyMode === "fiszki";
+  const isRevealed = Boolean(state.session.flashcardContentRevealed);
+
+  if (isFlashcards && isRevealed) {
+    repeatBtn.classList.remove("hidden");
+    if (didiciLabel) didiciLabel.textContent = "Didici (Umiem)";
+  } else {
+    repeatBtn.classList.add("hidden");
+    if (didiciLabel) didiciLabel.textContent = "Didici";
+  }
+}
+
+function updatePhase1ProgressUI(doneCount, totalCount) {
+  const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+  const bar = document.getElementById("phase1ProgressBar");
+  const dropsEl = document.getElementById("phase1EssenceDrops");
+  const quizLabelEl = document.getElementById("phase1OpenQuizLabel");
+
+  if (bar) bar.style.width = `${pct}%`;
+  if (dropsEl) dropsEl.textContent = `${doneCount} / ${totalCount} kropli esencji`;
+  if (quizLabelEl) {
+    quizLabelEl.textContent = doneCount >= totalCount
+      ? "Sprawdź wiedzę (szansa na rzadki okaz)"
+      : "Test";
+  }
+}
+
+function toggleFlashcardReveal() {
+  if (state.studyMode !== "fiszki") return;
+  state.session.flashcardContentRevealed = !state.session.flashcardContentRevealed;
+  AudioEngine.plink();
+  renderStudyChunkCard();
+}
+
+function renderStudyChunkCard() {
+  const s = state.session;
+  const chunk = s.chunks[s.readIndex];
+  if (!chunk) return;
+
+  const found = findBookById(s.bookId);
+  document.getElementById("phase1BookTitle").textContent = found ? found.book.title : "Księga";
+  document.getElementById("phase1Counter").textContent = `${s.readIndex + 1} / ${s.chunks.length}`;
+  document.getElementById("phase1CardTitle").textContent = chunk.title;
+
+  // Przełącznik trybu Nauka / Fiszki
+  document.getElementById("studyModeNaukaBtn").classList.toggle("is-active", state.studyMode === "nauka");
+  document.getElementById("studyModeFiszkiBtn").classList.toggle("is-active", state.studyMode === "fiszki");
+
+  const bodyBox = document.getElementById("phase1CardBodyBox");
+  const bodyEl = document.getElementById("phase1CardBody");
+  const hintEl = document.getElementById("phase1FlashcardHint");
+
+  bodyEl.innerHTML = formatRichContent(chunk.content || "");
+
+  if (state.studyMode === "fiszki") {
+    if (s.flashcardContentRevealed) {
+      bodyBox.className = "flashcard-body-box is-revealed-fc magic-ink";
+      bodyEl.classList.remove("hidden");
+      hintEl.classList.add("hidden");
+    } else {
+      bodyBox.className = "flashcard-body-box is-masked";
+      bodyEl.classList.add("hidden");
+      hintEl.classList.remove("hidden");
+    }
+  } else {
+    bodyBox.className = "flashcard-body-box";
+    bodyEl.classList.remove("hidden");
+    hintEl.classList.add("hidden");
+  }
+
+  // Złote Pióro — stan przypięcia do Notatek (stonowany po zapisaniu)
+  const isSaved = state.notes.some((n) => n.chunkId === chunk.id);
+  updateGoldenFeatherUI(isSaved);
+
+  // Pasek postępu alembika i licznik kropli
+  const allDone = s.readCompleted.length >= s.chunks.length;
+  updatePhase1ProgressUI(s.readCompleted.length, s.chunks.length);
+
+  document.getElementById("phase1PrevBtn").disabled = s.readIndex <= 0;
+  const nextNeutralBtn = document.getElementById("phase1NextNeutralBtn");
+  if (nextNeutralBtn) nextNeutralBtn.disabled = s.readIndex >= s.chunks.length - 1;
+
+  updateFlashcardActionsUI(allDone);
+  updateWorkshopPills();
+
+  // Opóźnienie ładowania uruchamiaj wyłącznie przy wejściu na nowy fragment
+  if (!allDone) {
+    const chunkKey = `${s.bookId || "x"}:${chunk.id}:${s.readIndex}`;
+    if (lastChargedChunkKey !== chunkKey) {
+      lastChargedChunkKey = chunkKey;
+      const btn = document.getElementById("phase1DidiciBtn");
+      clearTimeout(chargeTimerId);
+      phase1Charging = true;
+      btn.disabled = true;
+      btn.classList.add("is-charging");
+      chargeTimerId = setTimeout(() => {
+        phase1Charging = false;
+        btn.disabled = false;
+        btn.classList.remove("is-charging");
+      }, 650);
+    }
+  } else {
+    clearTimeout(chargeTimerId);
+    phase1Charging = false;
+  }
+}
+
+function updatePhase2ProgressUI(currentOriginalIdx, totalCount, correctCount, runeStates) {
+  const counterEl = document.getElementById("phase2Counter");
+  const correctTextEl = document.getElementById("phase2CorrectCountText");
+  const runesEl = document.getElementById("phase2RunesContainer");
+  const barWrap = document.getElementById("phase2BarWrapper");
+  const barEl = document.getElementById("phase2ProgressBar");
+
+  const displayNum = Math.min(state.session.quizDoneCount + 1, Math.max(totalCount, 1));
+  if (counterEl) counterEl.textContent = `Pytanie ${displayNum} / ${totalCount}`;
+  if (correctTextEl) correctTextEl.textContent = `${correctCount}`;
+
+  if (totalCount <= 20 && runesEl && barWrap) {
+    runesEl.classList.remove("hidden");
+    barWrap.classList.add("hidden");
+    runesEl.innerHTML = runeStates
+      .map((st, idx) => {
+        const cls = st === "correct" ? "is-correct" : st === "wrong" ? "is-wrong" : "";
+        const cur = idx === currentOriginalIdx ? "is-current" : "";
+        return `<span class="quiz-rune ${cls} ${cur}" title="Pytanie ${idx + 1}"></span>`;
+      })
+      .join("");
+  } else if (runesEl && barWrap && barEl) {
+    runesEl.classList.add("hidden");
+    barWrap.classList.remove("hidden");
+    const pct = Math.max(Math.round((displayNum / Math.max(totalCount, 1)) * 100), 4);
+    barEl.style.width = `${pct}%`;
+  }
+}
+
+function handleQuizMilestone(streak, sourceEl) {
+  syncFlameTierFromStreak(streak);
+  updateWorkshopPills();
+
+  if (streak > 0 && streak % 5 === 0) {
+    workshopEffects.familiarBoostUntil = performance.now() + 2600;
+    launchSparksToWorkshop(sourceEl, 5);
+    showToast(`Kamień milowy! Płomień ${streak} — ogień pod kociołkiem zmienia barwę.`, "success");
+  }
+
+  if (streak >= 10 && !state.session.quizBonusStarAwarded) {
+    state.session.quizBonusStarAwarded = true;
+    state.stars = (state.stars || 0) + 1;
+    updateWorkshopPills();
+    saveStateToStorage();
+    showToast("Seria 10+! Dodatkowa gwiazdka zapłonęła w oknie pracowni.", "success");
+  }
+}
+
+function computeRewardRarity(source, accuracyPct) {
+  if (source === "phase1") return false; // Faza 1: zawsze Zwykły okaz
+  if (accuracyPct >= 100) return true;   // 100% w Quizie: gwarantowany Wariant Alchemiczny
+  return Math.random() < 0.30;           // Quiz: 30% szansy na Wariant Alchemiczny
+}
+
+function openRewardUnboxing({ specimen, shelfMeta, isRare, sourceType, deckTitle }) {
+  state.stars += 1;
+  const prevRec = state.discovered[specimen.id];
+  state.discovered[specimen.id] = {
+    date: prevRec?.date || new Date().toLocaleDateString("pl-PL"),
+    deckTitle: deckTitle || prevRec?.deckTitle || "Sesja nauki",
+    isRare: Boolean(prevRec?.isRare || isRare)
+  };
+
+  state.session.pendingReward = {
+    specimen,
+    shelfMeta,
+    isRare: Boolean(isRare),
+    sourceType: sourceType || "Transmutacja udana!",
+    deckTitle: deckTitle || "Księga",
+    revealed: false
+  };
+
+  saveStateToStorage();
+  updateHeaderCountersAndTabs();
+  setStudioState("reward");
+}
+
+function renderPhase2Step() {
+  const s = state.session;
+  const quiz = s.activeQuiz;
+  document.getElementById("phase2QuizTitle").textContent = quiz ? quiz.sourceTitle : "Test";
+
+  const entry = s.quizQueue[0];
+  if (!entry) {
+    const accuracyPct = s.quizMistakes === 0
+      ? 100
+      : Math.max(0, Math.round(((s.quizTotalCount - Math.min(s.quizMistakes, s.quizTotalCount)) / Math.max(1, s.quizTotalCount)) * 100));
+    const shelfMeta = SHELF_META[s.shelfId] || SHELF_META.plant;
+    const specimen = getNextSpecimenForShelf(shelfMeta.id);
+    const isRare = computeRewardRarity("phase2", accuracyPct);
+    openRewardUnboxing({
+      specimen,
+      shelfMeta,
+      isRare,
+      sourceType: quiz?.sourceType === "notebook" ? "Test z Notatnika ukończony" : "Test z księgi ukończony",
+      deckTitle: quiz?.sourceTitle || "Test"
+    });
+    return;
+  }
+
+  updatePhase2ProgressUI(entry.originalIndex, s.quizTotalCount, s.quizCorrectCount, s.quizRuneStates);
+  updateWorkshopPills();
+
+  const q = entry.questionObj;
+  document.getElementById("phase2QuestionText").textContent = q.question;
+
+  const mcqBox = document.getElementById("phase2McqContainer");
+  const fbBox = document.getElementById("phase2FeedbackBox");
+
+  if (s.currentFeedback) {
+    mcqBox.classList.add("hidden");
+    fbBox.classList.remove("hidden");
+    document.getElementById("phase2FeedbackTitle").textContent = s.currentFeedback.correct
+      ? "Esencja utrwalona!"
+      : "Puf! Wrócimy do tego pytania.";
+    document.getElementById("phase2FeedbackAnswer").textContent = `Poprawna odpowiedź: ${q.answer}`;
+    document.getElementById("phase2FeedbackExplain").textContent = q.explanation || "";
+    return;
+  }
+
+  fbBox.classList.add("hidden");
+  mcqBox.classList.remove("hidden");
+  mcqBox.innerHTML = "";
+
+  const opts = q.mcqOptions || [];
+  ["A", "B", "C", "D"].forEach((L, i) => {
+    const opt = opts[i];
+    if (!opt) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "w-full text-left flex items-start gap-3 p-3 rounded-xl border border-[#b4905a]/70 bg-[#fbf4e4] text-[#2c1d11] cursor-pointer hover:border-[#8f5e20] transition-colors";
+    btn.innerHTML = `<span class="w-7 h-7 rounded-lg bg-[#5b3d24] text-[#ffeaad] font-bold text-xs flex items-center justify-center shrink-0">${L}</span><span class="font-reading !text-[15.5px]">${escapeHtml(opt.text)}</span>`;
+    btn.addEventListener("click", () => {
+      if (opt.correct) {
+        AudioEngine.drop();
+        launchSparksToWorkshop(btn, 4);
+        state.streak += 1;
+        if (!entry.isRetry) s.quizCorrectCount += 1;
+        s.quizRuneStates[entry.originalIndex] = "correct";
+        s.currentFeedback = { correct: true };
+        handleQuizMilestone(state.streak, btn);
+      } else {
+        triggerWrongSmokePuff();
+        launchPuffCloud(btn);
+        state.streak = 0;
+        syncFlameTierFromStreak(0);
+        s.quizMistakes += 1;
+        if (s.quizRuneStates[entry.originalIndex] !== "correct") {
+          s.quizRuneStates[entry.originalIndex] = "wrong";
+        }
+        s.currentFeedback = { correct: false };
+      }
+      saveStateToStorage();
+      renderPhase2Step();
+    });
+    mcqBox.appendChild(btn);
+  });
+}
+
+function populateRevealedRewardStage(rew) {
+  const badge = document.getElementById("rewardRarityBadge");
+  if (badge) {
+    badge.textContent = rew.isRare ? "Wariant Alchemiczny" : "Zwykły";
+    badge.className = `inline-block text-xs font-semibold px-3 py-1 rounded-full ${rew.isRare ? "rarity-badge-rare" : "rarity-badge-common"}`;
+  }
+  document.getElementById("rewardSpecimenName").textContent = rew.specimen.name;
+  document.getElementById("rewardSpecimenDesc").textContent = rew.specimen.desc || "";
+
+  const canvas = document.getElementById("rewardSpecimenCanvas");
+  if (canvas) drawSpecimenSprite(canvas, rew.specimen, collectionFrame, false, rew.isRare);
+
+  const shelfSpecimens = getSpecimensForShelf(rew.shelfMeta.id);
+  const count = shelfSpecimens.filter((sp) => Boolean(state.discovered[sp.id])).length;
+  const remaining = Math.max(0, shelfSpecimens.length - count);
+  const progText = document.getElementById("rewardShelfProgressText");
+  const progBar = document.getElementById("rewardShelfProgressBar");
+
+  if (progText) {
+    progText.textContent = remaining > 0
+      ? `Półka ${rew.shelfMeta.name}: ${count}/${shelfSpecimens.length} — jeszcze ${remaining} do kompletu`
+      : `Półka ${rew.shelfMeta.name}: ${count}/${shelfSpecimens.length} — komplet zdobyty!`;
+  }
+  if (progBar) {
+    progBar.style.width = `${Math.round((count / Math.max(1, shelfSpecimens.length)) * 100)}%`;
+  }
+}
+
+function renderRewardCard() {
+  const rew = state.session.pendingReward;
+  if (!rew) return;
+  document.getElementById("rewardSourceBadge").textContent = "Transmutacja udana!";
+  const mystery = document.getElementById("rewardStageMystery");
+  const revealed = document.getElementById("rewardStageRevealed");
+
+  if (rew.revealed) {
+    mystery.classList.add("hidden");
+    revealed.classList.remove("hidden");
+    populateRevealedRewardStage(rew);
+  } else {
+    mystery.classList.remove("hidden");
+    revealed.classList.add("hidden");
+  }
+}
+
+function placeRewardOnShelf(goToCollection) {
+  AudioEngine.woodThud();
+  state.session.pendingReward = null;
+  updateHeaderCountersAndTabs();
+  saveStateToStorage();
+  if (goToCollection) switchTab("kolekcja");
+  else setStudioState("start");
+}
+
+/* ===================================================================
+   7. KOLEKCJA I BIBLIOTEKA (HOVER, TOOLTIPY, EDYCJA/USUWANIE PÓŁEK)
+   =================================================================== */
+function renderCollectionShelves() {
+  const grid = document.getElementById("collectionShelvesGrid");
+  grid.innerHTML = "";
+  const list = Object.values(state.discovered);
+  document.getElementById("collectionTotalBadge").textContent = `Odkryto: ${list.length} / 24`;
+  document.getElementById("collectionRareBadge").textContent = `Rzadkie: ${list.filter((d) => d.isRare).length}`;
+
+  SHELF_ORDER.forEach((cat) => {
+    const meta = SHELF_META[cat];
+    const items = getSpecimensForShelf(cat);
+    const sec = document.createElement("div");
+    sec.className = "alch-panel overflow-hidden";
+    sec.innerHTML = `<div class="px-4 py-3 border-b border-[#5b3d28]/70 bg-[#251811]"><h2 class="font-display text-xl text-[#f5d68a]">${escapeHtml(meta.name)}</h2></div><div class="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5" data-row></div><div class="h-3.5 wood-plank"></div>`;
+    const row = sec.querySelector("[data-row]");
+    items.forEach((sp) => {
+      const rec = state.discovered[sp.id];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "flex flex-col items-center gap-1 bg-transparent border-0 cursor-pointer";
+      btn.innerHTML = `<div class="cloche-dome w-full aspect-square max-w-[128px] flex items-center justify-center p-2 ${!rec ? "is-locked" : ""}"><canvas data-specimen-id="${sp.id}" width="80" height="80" class="w-full h-full pixelated"></canvas></div><span class="text-xs text-[#f2e0ba]">${rec ? escapeHtml(sp.name) : "Nieodkryty"}</span>`;
+      btn.addEventListener("click", () => {
+        if (!rec) {
+          showToast("Ten okaz czeka jeszcze na odkrycie.", "info");
+          return;
+        }
+        document.getElementById("specimenModalName").textContent = sp.name;
+        document.getElementById("specimenModalCategory").textContent = `Półka: ${meta.name}${rec.isRare ? " • Wariant Alchemiczny" : ""}`;
+        document.getElementById("specimenModalDesc").textContent = sp.desc;
+        document.getElementById("specimenModalDate").textContent = rec.date || "";
+        document.getElementById("specimenModalDeck").textContent = rec.deckTitle || "";
+        document.getElementById("specimenModal").classList.remove("hidden");
+        drawSpecimenSprite(document.getElementById("specimenModalCanvas"), sp, collectionFrame, false, !!rec.isRare);
+      });
+      row.appendChild(btn);
+      drawSpecimenSprite(btn.querySelector("canvas"), sp, collectionFrame, !rec, !!rec?.isRare);
+    });
+    grid.appendChild(sec);
+  });
+}
+
+function renderShelfHeaderControls(shelf, booksInShelfCount) {
+  if (shelf.isPreloaded) return "";
+  const canDelete = booksInShelfCount === 0;
+  return `
+    <div class="flex items-center gap-1">
+      <button
+        type="button"
+        class="note-icon-btn !min-w-[32px] !min-h-[32px] js-rename-shelf"
+        data-shelf-id="${escapeHtml(shelf.id)}"
+        title="Zmień nazwę półki"
+        aria-label="Zmień nazwę półki"
+      >${UI_ICONS.pencil}</button>
+      ${canDelete ? `
+        <button
+          type="button"
+          class="note-icon-btn is-danger !min-w-[32px] !min-h-[32px] js-delete-shelf"
+          data-shelf-id="${escapeHtml(shelf.id)}"
+          title="Usuń pustą półkę"
+          aria-label="Usuń pustą półkę"
+        >${UI_ICONS.trash}</button>` : ""}
+    </div>`;
+}
+
+function renderLibraryShelves() {
+  const container = document.getElementById("libraryShelvesContainer");
+  container.innerHTML = "";
+
+  getAllShelves().forEach((sh) => {
+    const panel = document.createElement("div");
+    panel.className = "alch-panel overflow-hidden flex flex-col";
+    panel.innerHTML = `
+      <div class="px-4 py-3 border-b border-[#5b3d28]/70 bg-[#251811] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <h2 class="font-display text-xl text-[#f5d68a] truncate">${escapeHtml(sh.name)}</h2>
+          ${renderShelfHeaderControls(sh, sh.books.length)}
+        </div>
+        <button type="button" data-add class="alch-btn alch-btn-gold !min-h-[34px] text-xs">+ Dodaj księgę</button>
+      </div>
+      <div class="p-4 flex gap-4 overflow-x-auto no-scrollbar items-end" data-slider></div>
+      <div class="h-4 wood-plank"></div>`;
+
+    const slider = panel.querySelector("[data-slider]");
+    if (!sh.books.length) {
+      const emptyEl = document.createElement("p");
+      emptyEl.className = "text-xs text-[#cbb48c] italic py-4";
+      emptyEl.textContent = "Ta półka jest jeszcze pusta. Kliknij „+ Dodaj księgę”.";
+      slider.appendChild(emptyEl);
+    }
+
+    sh.books.forEach((b, i) => {
+      const pal = BOOK_16BIT_PALETTES[i % BOOK_16BIT_PALETTES.length];
+      const savedCount = getQuizzesForSource("book", b.id).length;
+
+      const slot = document.createElement("div");
+      slot.className = "book-shelf-slot";
+
+      const bookBtn = document.createElement("button");
+      bookBtn.type = "button";
+      bookBtn.className = `book-item-card library-book-card hover:-translate-y-1 transition rounded-lg p-2.5 flex flex-col justify-between text-left cursor-pointer ${b.id === state.activeBookId ? "is-selected" : ""}`;
+      bookBtn.style.cssText = `width:132px;height:162px;border:2px solid ${pal.band};background:linear-gradient(145deg,${pal.bg},${pal.dark});`;
+      bookBtn.title = b.title;
+      bookBtn.innerHTML = `
+        <span class="text-[9px] font-bold text-[#ffe8ad] uppercase">${escapeHtml(b.format || "TXT")}</span>
+        <span class="book-cover-title text-[#fff3d6]">${escapeHtml(b.title)}</span>
+        <span class="text-[10px] text-[#f0d8a0]">${b.chunks.length} fragm.</span>`;
+      bookBtn.addEventListener("click", () => openBookPreviewModal(b.id));
+
+      const actionBar = document.createElement("div");
+      actionBar.className = "book-action-bar";
+      actionBar.innerHTML = `
+        <button type="button" class="alch-btn alch-btn-gold !min-h-[34px] !px-2 flex-1 inline-flex items-center justify-center text-xs js-book-study" data-book-id="${escapeHtml(b.id)}" title="Ucz się / Fiszki" aria-label="Ucz się / Fiszki">
+          ${UI_ICONS.book}
+        </button>
+        <button type="button" class="relative alch-btn alch-btn-sage !min-h-[34px] !px-2.5 inline-flex items-center justify-center text-xs js-book-quiz" data-book-id="${escapeHtml(b.id)}" title="Generuj i uruchamiaj testy AI" aria-label="Generuj i uruchamiaj testy AI">
+          ${UI_ICONS.quiz}
+          ${savedCount > 0 ? `<span class="quiz-count-dot">${savedCount}</span>` : ""}
+        </button>
+        <button type="button" class="alch-btn alch-btn-wood !min-h-[34px] !px-2.5 inline-flex items-center justify-center text-xs js-book-preview" data-book-id="${escapeHtml(b.id)}" title="Podgląd księgi" aria-label="Podgląd księgi">
+          ${UI_ICONS.eye}
+        </button>`;
+
+      slot.appendChild(bookBtn);
+      slot.appendChild(actionBar);
+      slider.appendChild(slot);
+    });
+
+    panel.querySelector("[data-add]").addEventListener("click", () => openAddBookModal(sh.id));
+    container.appendChild(panel);
+  });
+}
+
+/* ===================================================================
+   8. MODAL: DODAWANIE KSIĘGI (INGESTION + ODSZUMIANIE + CHUNKING)
+   =================================================================== */
+function openAddBookModal(defaultShelfId = null) {
+  const sel = document.getElementById("bookShelfSelect");
+  sel.innerHTML = "";
+  getAllShelves().forEach((sh) => {
+    const opt = document.createElement("option");
+    opt.value = sh.id;
+    opt.textContent = sh.name;
+    opt.selected = sh.id === defaultShelfId;
+    sel.appendChild(opt);
+  });
+  document.getElementById("bookTitleInput").value = "";
+  document.getElementById("bookRawTextInput").value = "";
+  document.getElementById("rawCharCounter").textContent = "0 znaków";
+  document.getElementById("pdfFileInfo").textContent = "Możesz też wkleić tekst poniżej";
+  document.getElementById("pdfFileInfo").dataset.format = "TXT";
+  document.getElementById("cleaningReportBox").classList.add("hidden");
+  currentCleaningDraft = null;
+  document.getElementById("addBookModal").classList.remove("hidden");
+}
+
+function renderCleaningPreviewPane(report, tab, paneEl, selector) {
+  document.querySelectorAll(selector).forEach((b) => {
+    const k = b.dataset.cleanTab;
+    b.className = "clean-tab-btn alch-btn text-xs " + (k === tab ? "alch-btn-gold" : "alch-btn-wood");
+  });
+  if (!report) {
+    paneEl.textContent = "Brak raportu.";
+    return;
+  }
+  if (tab === "raw") paneEl.textContent = report.rawText || "";
+  else if (tab === "removed") paneEl.textContent = (report.removedItems || []).map((x, i) => `${i + 1}. [${x.reason}] ${x.text}`).join("\n\n") || "Brak odrzuconych fragmentów.";
+  else paneEl.textContent = report.cleanText || "";
+}
+
+async function runCleaningPreviewInModal() {
+  const raw = document.getElementById("bookRawTextInput").value.trim();
+  if (!raw || !window.Didici?.PdfAI) {
+    showToast("Wklej tekst lub wgraj plik PDF/TXT.", "warning");
+    return null;
+  }
+
+  const apiKey = String(state.geminiApiKey || "").trim();
+  const btn = document.getElementById("previewCleaningBtn");
+  const prevLabel = btn ? btn.textContent : "";
+
+  if (btn && apiKey) {
+    btn.disabled = true;
+    btn.textContent = "AI analizuje szum…";
+  }
+
+  try {
+    const rep = apiKey
+      ? await window.Didici.PdfAI.cleanNoiseWithAI(raw, apiKey, showToast)
+      : window.Didici.PdfAI.cleanNoiseLocal(raw);
+
+    currentCleaningDraft = rep;
+    document.getElementById("cleaningReportBox").classList.remove("hidden");
+    const modeTag = rep.cleanedByAi ? "[AI] " : "[Lokalnie] ";
+    document.getElementById("cleaningScopeSummary").textContent = `${modeTag}Temat: ${rep.detectedTopic} • ${rep.detectedScope}`;
+    document.getElementById("cleaningRemovedCountBadge").textContent = `Odrzucono: ${(rep.removedItems || []).length}`;
+    renderCleaningPreviewPane(rep, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn");
+    return rep;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      if (prevLabel) btn.textContent = prevLabel;
+    }
+  }
+}
+
+async function handlePdfOrTxtFile(file) {
+  try {
+    const res = await window.Didici.PdfAI.extractFromFile(file);
+    document.getElementById("bookRawTextInput").value = res.text;
+    document.getElementById("rawCharCounter").textContent = `${res.text.length} znaków`;
+    document.getElementById("pdfFileInfo").dataset.format = res.format;
+    document.getElementById("pdfFileInfo").textContent = `Plik: ${file.name}${res.numPages ? ` • Stron: ${res.numPages}` : ""} • ${res.text.length} znaków`;
+    if (!document.getElementById("bookTitleInput").value.trim()) {
+      document.getElementById("bookTitleInput").value = file.name.replace(/\.(pdf|txt)$/i, "");
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function saveNewBookFromModal() {
+  const raw = document.getElementById("bookRawTextInput").value.trim();
+  if (!raw) {
+    showToast("Wklej tekst lub wgraj plik PDF/TXT.", "warning");
+    return;
+  }
+
+  const saveBtn = document.getElementById("saveNewBookBtn");
+  const prevText = saveBtn.textContent;
+  saveBtn.disabled = true;
+  saveBtn.textContent = "Przetwarzam księgę…";
+
+  try {
+    const apiKey = String(state.geminiApiKey || "").trim();
+
+    let report = currentCleaningDraft && currentCleaningDraft.rawText === raw ? currentCleaningDraft : null;
+    if (!report) {
+      report = apiKey
+        ? await window.Didici.PdfAI.cleanNoiseWithAI(raw, apiKey, showToast)
+        : window.Didici.PdfAI.cleanNoiseLocal(raw);
+    }
+
+    const chunks = await window.Didici.PdfAI.chunkKnowledgeText({
+      cleanText: report.cleanText || raw,
+      apiKey,
+      onToast: showToast
+    });
+
+    if (!chunks.length) {
+      showToast("Nie udało się utworzyć fragmentów wiedzy z tego materiału.", "error");
+      return;
+    }
+
+    const shelfId = document.getElementById("bookShelfSelect").value;
+    let targetShelf = state.userShelves.find((s) => s.id === shelfId);
+    if (!targetShelf) {
+      const preloadedMatch = PRELOADED_LIBRARY.find((s) => s.id === shelfId);
+      targetShelf = {
+        id: `user-${shelfId}`,
+        name: preloadedMatch ? `${preloadedMatch.name} (moje)` : "Moje księgi",
+        books: []
+      };
+      const existingById = state.userShelves.find((s) => s.id === targetShelf.id);
+      if (existingById) targetShelf = existingById;
+      else state.userShelves.push(targetShelf);
+    }
+
+    const newBook = {
+      id: `book-${Date.now()}`,
+      title: document.getElementById("bookTitleInput").value.trim() || report.detectedTopic || "Nowa księga",
+      format: document.getElementById("pdfFileInfo").dataset.format || "TXT",
+      isPreloaded: false,
+      lastCleaningReport: report,
+      chunks
+    };
+
+    targetShelf.books.push(newBook);
+    state.activeBookId = newBook.id;
+    AudioEngine.woodThud();
+    saveStateToStorage();
+    document.getElementById("addBookModal").classList.add("hidden");
+    renderLibraryShelves();
+    renderStartDeckSelect();
+    showToast(`Dodano księgę „${newBook.title}” (${chunks.length} fragmentów wiedzy).`, "success");
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = prevText;
+  }
+}
+
+/* ===================================================================
+   9. MODAL: GENERATOR TESTÓW I ZAPISANE TESTY
+   =================================================================== */
+function openQuizConfigModal(sourceType, sourceId) {
+  let sourceTitle = "Notatki";
+  if (sourceType === "book") {
+    const found = findBookById(sourceId);
+    if (!found) {
+      showToast("Nie znaleziono wybranej księgi.", "error");
+      return;
+    }
+    sourceTitle = found.book.title;
+  } else {
+    if (!state.notes.length && !getQuizzesForSource("notebook", "notebook").length) {
+      showToast("Notatnik jest pusty. Zapisz najpierw fragmenty przyciskiem „Zapisz do notatek” podczas nauki.", "info");
+      return;
+    }
+    sourceTitle = "Złote Notatki";
+  }
+
+  currentQuizModalContext = { sourceType, sourceId, sourceTitle };
+  document.getElementById("quizConfigTitle").textContent = sourceType === "notebook"
+    ? "Testy z Notatnika"
+    : "Testy z księgi";
+  document.getElementById("quizConfigSourceLabel").textContent = `Źródło: ${sourceTitle}`;
+  renderSavedQuizzesList();
+  document.getElementById("quizConfigModal").classList.remove("hidden");
+}
+
+function renderSavedQuizzesList() {
+  const { sourceType, sourceId } = currentQuizModalContext;
+  const list = getQuizzesForSource(sourceType, sourceId);
+  const section = document.getElementById("savedQuizzesSection");
+  const container = document.getElementById("savedQuizzesList");
+  container.innerHTML = "";
+
+  if (!list.length) {
+    section.classList.add("hidden");
+    return;
+  }
+
+  section.classList.remove("hidden");
+  list.slice().reverse().forEach((quiz) => {
+    const item = document.createElement("div");
+    item.className = "rounded-xl border border-[#61422b] bg-[#1a110c] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5";
+    const metaDates = quiz.settings?.includeDates ? "Tak" : "Nie";
+    const metaNames = quiz.settings?.includeNames ? "Tak" : "Nie";
+    item.innerHTML = `
+      <div class="space-y-0.5">
+        <p class="text-sm font-semibold text-[#f5d68a]">${quiz.questions.length} pytań A–D <span class="text-[11px] font-normal text-[#cbb48c]">• ${escapeHtml(quiz.createdAt)}</span></p>
+        <p class="text-[11px] text-[#cbb48c]">Styl: ${escapeHtml(quiz.settings?.style || "zrozumienie")} • Daty: ${metaDates} • Nazwiska: ${metaNames}</p>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" data-run class="alch-btn alch-btn-gold !min-h-[32px] !px-3 text-xs">Rozwiąż</button>
+        <button type="button" data-txt class="alch-btn alch-btn-wood !min-h-[32px] !px-2.5 text-xs inline-flex items-center gap-1">${UI_ICONS.download}<span>.txt</span></button>
+        <button type="button" data-del class="alch-btn alch-btn-danger !min-h-[32px] !px-2.5 text-xs inline-flex items-center justify-center" title="Usuń test" aria-label="Usuń test">${UI_ICONS.trash}</button>
+      </div>`;
+
+    item.querySelector("[data-run]").addEventListener("click", () => launchSavedQuizSession(quiz));
+    item.querySelector("[data-txt]").addEventListener("click", () => exportQuizToTxt(quiz));
+    item.querySelector("[data-del]").addEventListener("click", async () => {
+      const ok = await openDialogModal({
+        title: "Usuń zapisany test",
+        message: "Czy na pewno chcesz usunąć ten wygenerowany test?",
+        confirmLabel: "Usuń",
+        danger: true
+      });
+      if (!ok) return;
+      state.savedQuizzes = state.savedQuizzes.filter((q) => q.id !== quiz.id);
+      saveStateToStorage();
+      renderSavedQuizzesList();
+      renderLibraryShelves();
+      renderNotesView();
+      showToast("Usunięto zapisany test.", "info");
+    });
+
+    container.appendChild(item);
+  });
+}
+
+async function handleGenerateQuizSubmit() {
+  const apiKey = String(state.geminiApiKey || "").trim();
+  if (!apiKey) {
+    promptMissingApiKey();
+    return;
+  }
+
+  const { sourceType, sourceId, sourceTitle } = currentQuizModalContext;
+  let sourceText = "";
+  if (sourceType === "book") {
+    const found = findBookById(sourceId);
+    sourceText = getBookCleanSourceText(found?.book);
+  } else {
+    if (!state.notes.length) {
+      showToast("Notatnik jest pusty — najpierw zapisz notatki podczas nauki.", "warning");
+      return;
+    }
+    sourceText = getNotebookSourceText();
+  }
+
+  if (!sourceText.trim()) {
+    showToast("Brak treści źródłowej do wygenerowania pytań.", "warning");
+    return;
+  }
+
+  const count = Number(document.getElementById("quizCountSlider").value) || 10;
+  const style = document.getElementById("quizStyleSelect").value;
+  const includeDates = document.querySelector('#quizConfigModal [data-yn="dates"][data-val="yes"]').classList.contains("is-active-yes");
+  const includeNames = document.querySelector('#quizConfigModal [data-yn="names"][data-val="yes"]').classList.contains("is-active-yes");
+
+  const btn = document.getElementById("generateQuizBtn");
+  const prevLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Generuję pytania AI…";
+
+  try {
+    const questions = await window.Didici.PdfAI.generateQuizWithAI({
+      sourceText, count, style, includeDates, includeNames, apiKey, onToast: showToast
+    });
+
+    const newQuiz = {
+      id: `quiz-${Date.now()}`,
+      sourceType,
+      sourceId,
+      sourceTitle,
+      createdAt: new Date().toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+      settings: { count, style, includeDates, includeNames },
+      questions
+    };
+
+    state.savedQuizzes.push(newQuiz);
+    saveStateToStorage();
+    renderLibraryShelves();
+    renderNotesView();
+    showToast(`Zapisano test (${questions.length} pytań A–D).`, "success");
+    launchSavedQuizSession(newQuiz);
+  } catch (err) {
+    showToast(`Nie udało się wygenerować testu: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
+}
+
+/* ===================================================================
+   10. PODGLĄD KSIĘGI I ZŁOTE NOTATKI (BADGE, KOPIOWANIE, USUWANIE)
+   =================================================================== */
+function openBookPreviewModal(bookId) {
+  const found = findBookById(bookId);
+  if (!found) return;
+  currentPreviewBookId = bookId;
+  document.getElementById("previewModalTitle").textContent = found.book.title;
+  document.getElementById("previewScopeLine").textContent = found.book.lastCleaningReport
+    ? `Temat: ${found.book.lastCleaningReport.detectedTopic} • Fragmentów: ${found.book.chunks.length} • Odrzucono szumu: ${(found.book.lastCleaningReport.removedItems || []).length}`
+    : `${found.book.chunks.length} fragmentów wiedzy`;
+  document.getElementById("deleteBookPreviewBtn").classList.toggle("hidden", !!found.book.isPreloaded);
+  document.getElementById("bookPreviewModal").classList.remove("hidden");
+  renderPreviewOutlineList();
+}
+
+function renderPreviewOutlineList() {
+  const found = findBookById(currentPreviewBookId);
+  if (!found) return;
+  const list = document.getElementById("outlineListContainer");
+  list.innerHTML = "";
+  found.book.chunks.forEach((chunk, i) => {
+    const el = document.createElement("article");
+    el.className = "rounded-xl border border-[#61422b] bg-[#1e140e] p-3.5 space-y-1.5";
+    el.innerHTML = `<h4 class="font-editorial text-base text-[#f5e1b5]">#${i + 1} ${escapeHtml(chunk.title)}</h4><div class="font-reading !text-sm text-[#e0cda8]">${formatRichContent(chunk.content)}</div>`;
+    list.appendChild(el);
+  });
+}
+
+function updateNotebookQuizBadge(quizCount) {
+  const badge = document.getElementById("notebookQuizCountBadge");
+  if (!badge) return;
+  if (quizCount > 0) {
+    badge.textContent = String(quizCount);
+    badge.classList.remove("hidden");
+  } else {
+    badge.textContent = "";
+    badge.classList.add("hidden");
+  }
+}
+
+function resolveNoteBookTitle(note) {
+  if (note.bookTitle) return note.bookTitle;
+  if (note.deckTitle) return note.deckTitle;
+  if (note.bookId) {
+    const found = findBookById(note.bookId);
+    if (found?.book?.title) return found.book.title;
+  }
+  if (note.chunkId) {
+    for (const sh of getAllShelves()) {
+      const book = sh.books.find((b) => (b.chunks || []).some((c) => c.id === note.chunkId));
+      if (book) return book.title;
+    }
+  }
+  return "Księga ogólna";
+}
+
+function renderNoteCardHtml(note) {
+  const bookName = escapeHtml(resolveNoteBookTitle(note));
+  const noteTitle = escapeHtml(note.title || "Notatka");
+  const bodyHtml = formatRichContent(note.content || note.body || "");
+
+  return `
+    <article class="alch-panel p-4 space-y-2.5" data-note-id="${escapeHtml(note.id)}">
+      <div class="flex items-start justify-between gap-3">
+        <div class="space-y-1.5 min-w-0">
+          <span class="note-source-badge">${bookName}</span>
+          <h3 class="note-card-title text-base text-[#f5d68a]">${noteTitle}</h3>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            class="note-icon-btn js-copy-single-note"
+            data-note-id="${escapeHtml(note.id)}"
+            title="Kopiuj notatkę"
+            aria-label="Kopiuj notatkę"
+          >${UI_ICONS.copy}</button>
+          <button
+            type="button"
+            class="note-icon-btn is-danger js-delete-single-note"
+            data-note-id="${escapeHtml(note.id)}"
+            title="Usuń notatkę"
+            aria-label="Usuń notatkę"
+          >${UI_ICONS.trash}</button>
+        </div>
+      </div>
+      <div class="font-reading !text-sm text-[#e6d2ad]">${bodyHtml}</div>
+    </article>`;
+}
+
+function renderNotesView() {
+  const box = document.getElementById("notesListContainer");
+  const savedNbCount = getQuizzesForSource("notebook", "notebook").length;
+  updateNotebookQuizBadge(savedNbCount);
+
+  if (!state.notes.length) {
+    box.innerHTML = `<div class="parchment-card p-6 text-center text-sm">Brak notatek. Kliknij <strong>Zapisz do notatek</strong> podczas nauki w Pracowni, a następnie wygeneruj test przyciskiem <strong>Test z notatek</strong>.</div>`;
+    return;
+  }
+
+  box.innerHTML = state.notes.map((n) => renderNoteCardHtml(n)).join("");
+}
+
+/* ===================================================================
+   11. PODPIĘCIE ZDARZEŃ, SKRÓTY KLAWISZOWE I START APLIKACJI
+   =================================================================== */
+function bindAllEvents() {
+  // Nawigacja główna
+  document.getElementById("logoHomeBtn").addEventListener("click", () => switchTab("pracownia"));
+  document.querySelectorAll(".nav-tab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  // Globalny pasek klucza API + przełącznik widoczności hasła (oko)
+  const apiBtn = document.getElementById("apiMenuBtn");
+  const apiBar = document.getElementById("apiKeyBar");
+  apiBtn.addEventListener("click", () => {
+    const willOpen = apiBar.classList.contains("hidden");
+    apiBar.classList.toggle("hidden", !willOpen);
+    apiBtn.classList.toggle("is-open", willOpen);
+    if (willOpen) {
+      document.getElementById("globalApiKeyInput").value = state.geminiApiKey || "";
+      document.getElementById("globalApiKeyInput").focus();
+    }
+  });
+  document.getElementById("toggleApiKeyVisibilityBtn").addEventListener("click", () => {
+    const input = document.getElementById("globalApiKeyInput");
+    const eyeOpen = document.getElementById("apiEyeIconOpen");
+    const eyeClosed = document.getElementById("apiEyeIconClosed");
+    const btn = document.getElementById("toggleApiKeyVisibilityBtn");
+    if (!input) return;
+    const isPassword = input.type === "password";
+    input.type = isPassword ? "text" : "password";
+    eyeOpen?.classList.toggle("hidden", isPassword);
+    eyeClosed?.classList.toggle("hidden", !isPassword);
+    btn?.setAttribute("aria-label", isPassword ? "Ukryj klucz API" : "Pokaż klucz API");
+  });
+  document.getElementById("saveGlobalApiKeyBtn").addEventListener("click", () => {
+    const val = document.getElementById("globalApiKeyInput").value.trim();
+    if (!val) {
+      showToast("Wklej klucz Gemini API przed zapisaniem.", "warning");
+      return;
+    }
+    state.geminiApiKey = val;
+    saveStateToStorage();
+    updateApiKeyUI();
+    apiBar.classList.add("hidden");
+    apiBtn.classList.remove("is-open");
+    AudioEngine.plink();
+    showToast("Klucz Gemini API został zapisany na stałe.", "success");
+  });
+  document.getElementById("clearGlobalApiKeyBtn").addEventListener("click", () => {
+    state.geminiApiKey = "";
+    document.getElementById("globalApiKeyInput").value = "";
+    saveStateToStorage();
+    updateApiKeyUI();
+    showToast("Usunięto zapisany klucz API.", "info");
+  });
+
+  // Dźwięk
+  const sBtn = document.getElementById("soundMenuBtn");
+  const sPop = document.getElementById("soundPopover");
+  sBtn.addEventListener("click", (e) => { e.stopPropagation(); sPop.classList.toggle("hidden"); });
+  document.addEventListener("click", (e) => { if (!sPop.contains(e.target) && !sBtn.contains(e.target)) sPop.classList.add("hidden"); });
+  document.getElementById("uiSoundToggleBtn").addEventListener("click", () => { state.soundEnabled = !state.soundEnabled; updateSoundPopoverUI(); saveStateToStorage(); });
+  document.querySelectorAll("#ambientOptions button").forEach((b) => b.addEventListener("click", () => { state.ambientMode = b.dataset.ambient; AudioEngine.setAmbient(state.ambientMode); updateSoundPopoverUI(); saveStateToStorage(); }));
+  document.getElementById("ambientVolumeSlider").addEventListener("input", (e) => { state.ambientVolume = Number(e.target.value) / 100; AudioEngine.updateAmbientVolume(); saveStateToStorage(); });
+
+  // Pracownia — Start
+  document.getElementById("startDeckSelect").addEventListener("change", (e) => { state.activeBookId = e.target.value; saveStateToStorage(); });
+  document.getElementById("openLibraryShortcutBtn").addEventListener("click", () => switchTab("biblioteka"));
+  document.getElementById("previewSelectedDeckBtn").addEventListener("click", () => openBookPreviewModal(state.activeBookId));
+  document.getElementById("startPhase1Btn").addEventListener("click", () => launchStudySession(state.activeBookId));
+  document.getElementById("startPhase2DirectBtn").addEventListener("click", () => openQuizConfigModal("book", state.activeBookId));
+
+  // Pracownia — Faza 1: Nauka / Fiszki
+  document.getElementById("phase1BackBtn").addEventListener("click", () => setStudioState("start"));
+  document.getElementById("studyModeNaukaBtn").addEventListener("click", () => {
+    state.studyMode = "nauka";
+    state.session.flashcardContentRevealed = false;
+    AudioEngine.plink();
+    saveStateToStorage();
+    renderStudyChunkCard();
+  });
+  document.getElementById("studyModeFiszkiBtn").addEventListener("click", () => {
+    state.studyMode = "fiszki";
+    state.session.flashcardContentRevealed = false;
+    AudioEngine.plink();
+    saveStateToStorage();
+    renderStudyChunkCard();
+  });
+  document.getElementById("phase1CardBodyBox").addEventListener("click", toggleFlashcardReveal);
+  document.getElementById("goldenFeatherBtn").addEventListener("click", () => {
+    const chunk = state.session.chunks[state.session.readIndex];
+    if (!chunk) return;
+    const existsIdx = state.notes.findIndex((n) => n.chunkId === chunk.id);
+    if (existsIdx >= 0) {
+      state.notes.splice(existsIdx, 1);
+      showToast("Usunięto z Notatek.", "info");
+    } else {
+      const found = findBookById(state.session.bookId);
+      state.notes.unshift({
+        id: `n-${Date.now()}`,
+        chunkId: chunk.id,
+        bookId: state.session.bookId || null,
+        bookTitle: found?.book?.title || "Księga ogólna",
+        title: chunk.title,
+        content: chunk.content
+      });
+      AudioEngine.feather();
+      const notesTab = document.querySelector('.nav-tab[data-tab="notatki"]');
+      if (notesTab) {
+        notesTab.classList.remove("tab-pulse");
+        void notesTab.offsetWidth;
+        notesTab.classList.add("tab-pulse");
+      }
+      showToast("Przypięto do Notatek.", "success");
+    }
+    updateHeaderCountersAndTabs();
+    saveStateToStorage();
+    renderStudyChunkCard();
+  });
+  document.getElementById("phase1PrevBtn").addEventListener("click", () => {
+    if (state.session.readIndex > 0) {
+      state.session.readIndex -= 1;
+      state.session.flashcardContentRevealed = false;
+      AudioEngine.plink();
+      renderStudyChunkCard();
+    }
+  });
+  document.getElementById("phase1NextNeutralBtn").addEventListener("click", () => {
+    const s = state.session;
+    if (s.readIndex < s.chunks.length - 1) {
+      s.readIndex += 1;
+      s.flashcardContentRevealed = false;
+      AudioEngine.plink();
+      renderStudyChunkCard();
+    }
+  });
+  document.getElementById("phase1RepeatLaterBtn").addEventListener("click", () => {
+    const s = state.session;
+    const queue = s.chunks;
+    if (!Array.isArray(queue) || queue.length <= 1) {
+      showToast("To ostatnia karta w kolejce.", "info");
+      return;
+    }
+    const [movedCard] = queue.splice(s.readIndex, 1);
+    queue.push(movedCard);
+    if (s.readIndex >= queue.length) s.readIndex = 0;
+    s.flashcardContentRevealed = false;
+    lastChargedChunkKey = null;
+    AudioEngine.plink();
+    showToast("Karta przeniesiona na koniec kolejki.", "info");
+    renderStudyChunkCard();
+  });
+  document.getElementById("phase1DidiciBtn").addEventListener("click", (ev) => {
+    if (phase1Charging) return;
+    const s = state.session;
+    const chunk = s.chunks[s.readIndex];
+    if (!chunk) return;
+    AudioEngine.drop();
+    launchSparksToWorkshop(ev.currentTarget, 4);
+    if (!s.readCompleted.includes(chunk.id)) s.readCompleted.push(chunk.id);
+
+    if (s.readCompleted.length < s.chunks.length) {
+      // Przejdź do następnej nieprzyswojonej karty (z zawijaniem kolejki)
+      let nextIdx = -1;
+      for (let step = 1; step <= s.chunks.length; step++) {
+        const cand = (s.readIndex + step) % s.chunks.length;
+        if (!s.readCompleted.includes(s.chunks[cand].id)) {
+          nextIdx = cand;
+          break;
+        }
+      }
+      if (nextIdx >= 0) s.readIndex = nextIdx;
+      s.flashcardContentRevealed = false;
+    }
+    renderStudyChunkCard();
+  });
+  document.getElementById("finishStudyRewardBtn").addEventListener("click", () => {
+    const found = findBookById(state.session.bookId);
+    const shelfMeta = SHELF_META[state.session.shelfId] || SHELF_META.plant;
+    const specimen = getNextSpecimenForShelf(shelfMeta.id);
+    const isRare = computeRewardRarity("phase1", 0);
+    openRewardUnboxing({
+      specimen,
+      shelfMeta,
+      isRare,
+      sourceType: state.studyMode === "fiszki" ? "Sesja Fiszek ukończona" : "Nauka księgi ukończona",
+      deckTitle: found?.book.title || "Księga"
+    });
+  });
+  document.getElementById("phase1OpenQuizBtn").addEventListener("click", () => {
+    openQuizConfigModal("book", state.session.bookId || state.activeBookId);
+  });
+
+  // Pracownia — Faza 2: Quiz A–D
+  document.getElementById("phase2BackBtn").addEventListener("click", () => setStudioState("start"));
+  document.getElementById("phase2ExportTxtBtn").addEventListener("click", () => {
+    if (state.session.activeQuiz) exportQuizToTxt(state.session.activeQuiz);
+  });
+  document.getElementById("phase2ConfirmDidiciBtn").addEventListener("click", () => {
+    const s = state.session;
+    const entry = s.quizQueue.shift();
+    if (s.currentFeedback?.correct) {
+      s.quizDoneCount += 1;
+    } else if (entry) {
+      s.quizQueue.push({ questionObj: entry.questionObj, originalIndex: entry.originalIndex, isRetry: true });
+    }
+    s.currentFeedback = null;
+    renderPhase2Step();
+  });
+
+  // Nagroda — 2-etapowy unboxing
+  document.getElementById("revealSpecimenBtn").addEventListener("click", (ev) => {
+    const rew = state.session.pendingReward;
+    if (!rew) return;
+    rew.revealed = true;
+    launchSparksToWorkshop(ev.currentTarget, 5);
+    AudioEngine.rewardChord();
+    document.getElementById("rewardStageMystery").classList.add("hidden");
+    document.getElementById("rewardStageRevealed").classList.remove("hidden");
+    populateRevealedRewardStage(rew);
+  });
+  document.getElementById("placeOnShelfBtn").addEventListener("click", () => placeRewardOnShelf(false));
+  document.getElementById("rewardGoCollectionBtn").addEventListener("click", () => placeRewardOnShelf(true));
+
+  // Modal dodawania księgi
+  const dropZone = document.getElementById("pdfDropZone");
+  const fileInput = document.getElementById("pdfFileInput");
+  dropZone.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", (e) => { if (e.target.files?.[0]) handlePdfOrTxtFile(e.target.files[0]); e.target.value = ""; });
+  dropZone.addEventListener("dragover", (e) => e.preventDefault());
+  dropZone.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer?.files?.[0]) handlePdfOrTxtFile(e.dataTransfer.files[0]); });
+
+  document.getElementById("bookRawTextInput").addEventListener("input", (e) => {
+    document.getElementById("rawCharCounter").textContent = `${e.target.value.length} znaków`;
+  });
+  document.getElementById("loadExampleTextBtn").addEventListener("click", () => {
+    document.getElementById("bookRawTextInput").value = EXAMPLE_LECTURE_TEXT;
+    document.getElementById("rawCharCounter").textContent = `${EXAMPLE_LECTURE_TEXT.length} znaków`;
+  });
+  document.querySelectorAll(".clean-tab-btn").forEach((b) => b.addEventListener("click", () => {
+    currentCleanPreviewTab = b.dataset.cleanTab;
+    renderCleaningPreviewPane(currentCleaningDraft, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn");
+  }));
+  document.getElementById("previewCleaningBtn").addEventListener("click", runCleaningPreviewInModal);
+  document.getElementById("saveNewBookBtn").addEventListener("click", saveNewBookFromModal);
+  document.getElementById("closeAddBookModalBtn").addEventListener("click", () => document.getElementById("addBookModal").classList.add("hidden"));
+  document.getElementById("cancelAddBookBtn").addEventListener("click", () => document.getElementById("addBookModal").classList.add("hidden"));
+
+  // Modal konfiguracji quizu
+  document.getElementById("quizCountSlider").addEventListener("input", (e) => {
+    document.getElementById("quizCountValue").textContent = `${e.target.value} / 50`;
+  });
+  document.querySelectorAll("#quizConfigModal [data-yn]").forEach((b) => b.addEventListener("click", () => {
+    const g = b.dataset.yn;
+    const v = b.dataset.val;
+    document.querySelectorAll(`#quizConfigModal [data-yn="${g}"]`).forEach((x) => x.classList.remove("is-active-yes", "is-active-no"));
+    b.classList.add(v === "yes" ? "is-active-yes" : "is-active-no");
+    AudioEngine.plink();
+  }));
+  document.getElementById("generateQuizBtn").addEventListener("click", handleGenerateQuizSubmit);
+  document.getElementById("closeQuizConfigModalBtn").addEventListener("click", () => document.getElementById("quizConfigModal").classList.add("hidden"));
+  document.getElementById("cancelQuizConfigBtn").addEventListener("click", () => document.getElementById("quizConfigModal").classList.add("hidden"));
+
+  // Modal podglądu księgi
+  document.getElementById("closeBookPreviewBtn").addEventListener("click", () => document.getElementById("bookPreviewModal").classList.add("hidden"));
+  document.getElementById("toggleOutlineSectionBtn").addEventListener("click", () => document.getElementById("outlineSectionWrapper").classList.toggle("hidden"));
+  document.getElementById("previewLaunchStudyBtn").addEventListener("click", () => {
+    document.getElementById("bookPreviewModal").classList.add("hidden");
+    launchStudySession(currentPreviewBookId);
+  });
+  document.getElementById("previewLaunchQuizBtn").addEventListener("click", () => {
+    document.getElementById("bookPreviewModal").classList.add("hidden");
+    openQuizConfigModal("book", currentPreviewBookId);
+  });
+  document.getElementById("deleteBookPreviewBtn").addEventListener("click", async () => {
+    const found = findBookById(currentPreviewBookId);
+    if (!found || found.book.isPreloaded) return;
+    const ok = await openDialogModal({
+      title: "Usuń księgę",
+      message: `Czy na pewno chcesz usunąć księgę „${found.book.title}”?`,
+      confirmLabel: "Usuń",
+      danger: true
+    });
+    if (!ok) return;
+    state.userShelves.forEach((sh) => {
+      sh.books = (sh.books || []).filter((b) => b.id !== currentPreviewBookId);
+    });
+    state.savedQuizzes = state.savedQuizzes.filter((q) => !(q.sourceType === "book" && q.sourceId === currentPreviewBookId));
+    ensureActiveBookValid();
+    saveStateToStorage();
+    document.getElementById("bookPreviewModal").classList.add("hidden");
+    renderLibraryShelves();
+    renderStartDeckSelect();
+    showToast("Usunięto księgę z półki.", "info");
+  });
+
+  // Kolekcja, Dialog
+  document.getElementById("closeSpecimenModalBtn").addEventListener("click", () => document.getElementById("specimenModal").classList.add("hidden"));
+  document.getElementById("dialogCancelBtn").addEventListener("click", () => closeDialogModal(null));
+  document.getElementById("dialogConfirmBtn").addEventListener("click", () => {
+    const inp = document.getElementById("dialogModalInput");
+    closeDialogModal(inp.classList.contains("hidden") ? true : inp.value);
+  });
+
+  // Biblioteka — nowa półka + delegacja zdarzeń (nauka, testy, podgląd, zmiana nazwy, usuwanie pustej półki)
+  document.getElementById("addShelfBtn").addEventListener("click", async () => {
+    const name = await openDialogModal({ title: "Nowa półka", message: "Nazwa przedmiotu:", showInput: true, confirmLabel: "Utwórz" });
+    if (name && name.trim()) {
+      state.userShelves.push({ id: `s-${Date.now()}`, name: name.trim(), books: [] });
+      saveStateToStorage();
+      renderLibraryShelves();
+      showToast(`Dodano półkę „${name.trim()}”.`, "success");
+    }
+  });
+
+  document.getElementById("libraryShelvesContainer").addEventListener("click", async (ev) => {
+    const studyBtn = ev.target.closest(".js-book-study");
+    if (studyBtn) {
+      launchStudySession(studyBtn.getAttribute("data-book-id"));
+      return;
+    }
+
+    const quizBtn = ev.target.closest(".js-book-quiz");
+    if (quizBtn) {
+      openQuizConfigModal("book", quizBtn.getAttribute("data-book-id"));
+      return;
+    }
+
+    const previewBtn = ev.target.closest(".js-book-preview");
+    if (previewBtn) {
+      openBookPreviewModal(previewBtn.getAttribute("data-book-id"));
+      return;
+    }
+
+    const renameBtn = ev.target.closest(".js-rename-shelf");
+    if (renameBtn) {
+      const shelfId = renameBtn.getAttribute("data-shelf-id");
+      const shelf = state.userShelves.find((s) => s.id === shelfId);
+      if (!shelf) return;
+      const newName = await openDialogModal({
+        title: "Zmień nazwę półki",
+        message: "Wpisz nową nazwę dla wybranej półki:",
+        showInput: true,
+        defaultValue: shelf.name,
+        confirmLabel: "Zapisz"
+      });
+      if (newName === null) return;
+      const trimmed = String(newName).trim();
+      if (!trimmed) {
+        showToast("Nazwa półki nie może być pusta.", "error");
+        return;
+      }
+      shelf.name = trimmed;
+      saveStateToStorage();
+      renderLibraryShelves();
+      renderStartDeckSelect();
+      showToast("Zmieniono nazwę półki.", "success");
+      return;
+    }
+
+    const deleteBtn = ev.target.closest(".js-delete-shelf");
+    if (deleteBtn) {
+      const shelfId = deleteBtn.getAttribute("data-shelf-id");
+      const shelf = state.userShelves.find((s) => s.id === shelfId);
+      if (!shelf || (shelf.books && shelf.books.length > 0)) return;
+      const ok = await openDialogModal({
+        title: "Usuń pustą półkę",
+        message: `Czy na pewno chcesz usunąć półkę „${shelf.name}”?`,
+        confirmLabel: "Usuń",
+        danger: true
+      });
+      if (!ok) return;
+      state.userShelves = state.userShelves.filter((s) => s.id !== shelfId);
+      saveStateToStorage();
+      renderLibraryShelves();
+      renderStartDeckSelect();
+      showToast("Usunięto pustą półkę.", "info");
+    }
+  });
+
+  // Notatki — test, kopiuj wszystkie + delegacja kopiowania i usuwania pojedynczej notatki
+  document.getElementById("notebookQuizBtn").addEventListener("click", () => openQuizConfigModal("notebook", "notebook"));
+  document.getElementById("copyAllNotesBtn").addEventListener("click", async () => {
+    if (!state.notes.length) {
+      showToast("Brak notatek do skopiowania.", "info");
+      return;
+    }
+    const ok = await safeCopyToClipboard(state.notes.map((n) => `${n.title}\n${n.content}`).join("\n\n"));
+    showToast(ok ? "Skopiowano wszystkie notatki." : "Nie udało się skopiować do schowka.", ok ? "success" : "error");
+  });
+
+  document.getElementById("notesListContainer").addEventListener("click", async (ev) => {
+    const copyBtn = ev.target.closest(".js-copy-single-note");
+    if (copyBtn) {
+      const noteId = copyBtn.getAttribute("data-note-id");
+      const note = state.notes.find((n) => String(n.id) === String(noteId));
+      if (!note) return;
+      const plain = `${note.title || ""}\n${note.content || note.body || ""}`.trim();
+      const ok = await safeCopyToClipboard(plain);
+      showToast(ok ? "Skopiowano notatkę." : "Nie udało się skopiować do schowka.", ok ? "success" : "error");
+      return;
+    }
+
+    const delBtn = ev.target.closest(".js-delete-single-note");
+    if (delBtn) {
+      const noteId = delBtn.getAttribute("data-note-id");
+      state.notes = state.notes.filter((n) => String(n.id) !== String(noteId));
+      updateHeaderCountersAndTabs();
+      saveStateToStorage();
+      renderNotesView();
+      showToast("Usunięto notatkę.", "info");
+    }
+  });
+
+  // Zamykanie modali kliknięciem w ciemne tło (backdrop)
+  document.querySelectorAll('[data-modal-backdrop="true"]').forEach((modal) => {
+    modal.addEventListener("click", (ev) => {
+      if (ev.target !== modal) return;
+      if (modal.id === "dialogModal") closeDialogModal(null);
+      else modal.classList.add("hidden");
+    });
+  });
+
+  // Globalne skróty klawiszowe (Escape, ArrowLeft, ArrowRight, Space, Enter, 1–4 / A–D)
+  document.addEventListener("keydown", (ev) => {
+    const modals = Array.from(document.querySelectorAll('[data-modal-backdrop="true"]'));
+    const openModal = modals.find((m) => !m.classList.contains("hidden"));
+
+    if (ev.key === "Escape") {
+      if (openModal) {
+        ev.preventDefault();
+        if (openModal.id === "dialogModal") closeDialogModal(null);
+        else openModal.classList.add("hidden");
+        return;
+      }
+      if (!sPop.classList.contains("hidden")) {
+        sPop.classList.add("hidden");
+        return;
+      }
+      return;
+    }
+
+    if (openModal) {
+      if (openModal.id === "dialogModal" && ev.key === "Enter" && ev.target?.id === "dialogModalInput") {
+        ev.preventDefault();
+        document.getElementById("dialogConfirmBtn")?.click();
+      }
+      return;
+    }
+
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (state.activeTab !== "pracownia") return;
+
+    const isPhase1 = !document.getElementById("studioStatePhase1")?.classList.contains("hidden");
+    const isPhase2 = !document.getElementById("studioStatePhase2")?.classList.contains("hidden");
+    const isReward = !document.getElementById("studioStateReward")?.classList.contains("hidden");
+
+    if (isPhase1) {
+      if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        document.getElementById("phase1PrevBtn")?.click();
+      } else if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        document.getElementById("phase1NextNeutralBtn")?.click();
+      } else if (ev.code === "Space" && state.studyMode === "fiszki") {
+        ev.preventDefault();
+        toggleFlashcardReveal();
+      } else if (ev.key === "Enter" && tag !== "BUTTON") {
+        ev.preventDefault();
+        const finishBtn = document.getElementById("finishStudyRewardBtn");
+        if (finishBtn && !finishBtn.classList.contains("hidden")) finishBtn.click();
+        else document.getElementById("phase1DidiciBtn")?.click();
+      }
+    } else if (isPhase2) {
+      const feedbackVisible = !document.getElementById("phase2FeedbackBox")?.classList.contains("hidden");
+      if (ev.key === "Enter" && feedbackVisible) {
+        ev.preventDefault();
+        document.getElementById("phase2ConfirmDidiciBtn")?.click();
+        return;
+      }
+      if (!feedbackVisible) {
+        const keyMap = { "1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3 };
+        const idx = keyMap[ev.key.toLowerCase()];
+        if (idx !== undefined) {
+          const btns = document.querySelectorAll("#phase2McqContainer button");
+          if (btns[idx]) btns[idx].click();
+        }
+      }
+    } else if (isReward && ev.key === "Enter" && tag !== "BUTTON") {
+      const mysteryVisible = !document.getElementById("rewardStageMystery")?.classList.contains("hidden");
+      if (mysteryVisible) {
+        ev.preventDefault();
+        document.getElementById("revealSpecimenBtn")?.click();
+      }
+    }
+  });
+}
+
+window.onload = function () {
+  loadStateFromStorage();
+  ensureActiveBookValid();
+  bindAllEvents();
+  updateHeaderCountersAndTabs();
+  renderPracownia();
+  startWorkshopLoop();
+  startCollectionAnimator();
+  initExternalAssets();
+};
