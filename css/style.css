@@ -47,6 +47,7 @@ body {
   color: #f3e6ca;
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -290,7 +291,7 @@ body {
 }
 
 /* =====================================================================
-   AKCJE POD KSIĘGĄ W BIBLIOTECE (IKONA KSIĄŻKI I ZNAKU ZAPYTANIA)
+   AKCJE POD KSIĘGĄ W BIBLIOTECE
    ===================================================================== */
 .book-shelf-slot {
   display: flex;
@@ -304,7 +305,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
+  gap: 0.35rem;
   width: 100%;
 }
 
@@ -337,10 +338,10 @@ body {
   color: #d7f2da !important;
 }
 
-.book-action-icon-btn .quiz-count-dot {
+.quiz-count-dot {
   position: absolute;
-  top: -5px;
-  right: -5px;
+  top: -6px;
+  right: -6px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -563,4 +564,310 @@ body {
   body { background: #ffffff !important; color: #111111 !important; }
   #appShell, #toastContainer, #sparkLayer { display: none !important; }
   #printArea { display: block !important; padding: 16mm 14mm; font-family: "Source Serif 4", Georgia, serif; color: #111111; }
+}
+
+/* =====================================================================
+   FAZA 1: TYPOGRAFIA REDAKCYJNA (Source Serif 4 / Lora)
+   ===================================================================== */
+.font-editorial,
+#phase1CardTitle,
+#phase2QuestionText,
+.note-card-title,
+.book-cover-title {
+  font-family: "Source Serif 4", "Lora", Georgia, serif;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+/* Okładki książek w Bibliotece: większy tekst + line-clamp: 3 */
+.book-cover-title {
+  font-size: 0.98rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* =====================================================================
+   FAZA 1: FORMATOWANIE LIST I AKAPITÓW W KARTACH I NOTATKACH
+   ===================================================================== */
+.alch-rich-body p {
+  margin: 0 0 0.65rem 0;
+}
+.alch-rich-body p:last-child,
+.alch-rich-body ul:last-child {
+  margin-bottom: 0;
+}
+.alch-rich-list {
+  margin: 0.35rem 0 0.65rem 0;
+  padding-left: 1.25rem;
+  list-style-type: disc;
+}
+.alch-rich-list li {
+  margin-bottom: 0.35rem;
+  line-height: 1.55;
+}
+.alch-rich-list li::marker {
+  color: #9e6b27;
+}
+.alch-panel .alch-rich-list li::marker {
+  color: #e3b557;
+}
+
+/* =====================================================================
+   FAZA 1: KONTRAST IKON OKAZÓW (#startShelfTiles)
+   ===================================================================== */
+.shelf-tile-icon-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  padding: 0.35rem;
+  background: radial-gradient(
+    circle,
+    rgba(245, 214, 138, 0.22) 0%,
+    rgba(198, 152, 72, 0.08) 52%,
+    transparent 74%
+  );
+}
+
+.shelf-tile-icon-wrap[data-category="gem"],
+.shelf-tile-icon-wrap[data-category="minerals"],
+.shelf-tile-icon-wrap[data-category="mineraly"] {
+  background: radial-gradient(
+    circle,
+    rgba(221, 191, 255, 0.36) 0%,
+    rgba(168, 85, 247, 0.16) 52%,
+    transparent 74%
+  );
+}
+
+/* =====================================================================
+   FAZA 2: SYLWETKA CELU POLOWANIA
+   ===================================================================== */
+.specimen-silhouette {
+  filter: brightness(0.14) contrast(1.4) drop-shadow(0 0 6px rgba(245, 214, 138, 0.2));
+  opacity: 0.9;
+}
+
+/* =====================================================================
+   FAZA 2: ANIMOWANY PŁYN W ALEMBIKU (FAZA 1)
+   ===================================================================== */
+.alembic-track {
+  background: #d8c39e;
+  box-shadow: inset 0 1px 3px rgba(44, 30, 18, 0.35);
+}
+
+.alembic-liquid {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(90deg, #b5741d 0%, #e0a73b 50%, #f5d16c 100%);
+  box-shadow: 0 0 10px rgba(224, 167, 59, 0.5);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.alembic-bubble {
+  position: absolute;
+  bottom: -4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 250, 224, 0.85);
+  animation: alembicBubbleRise 2.2s infinite ease-in;
+}
+
+.alembic-bubble.b1 { left: 18%; animation-delay: 0s; }
+.alembic-bubble.b2 { left: 54%; animation-delay: 0.8s; width: 3px; height: 3px; }
+.alembic-bubble.b3 { left: 82%; animation-delay: 1.4s; }
+
+@keyframes alembicBubbleRise {
+  0% { transform: translateY(0) scale(0.7); opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { transform: translateY(-14px) scale(1.1); opacity: 0; }
+}
+
+/* =====================================================================
+   FAZA 2: RUNY POSTĘPU W QUIZIE (<= 20 PYTAŃ)
+   ===================================================================== */
+.quiz-rune {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  border: 1.5px solid #9d7d52;
+  background: #e5d5b5;
+  transition: transform 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.quiz-rune.is-current {
+  border-color: #b5741d;
+  transform: scale(1.18);
+  box-shadow: 0 0 0 2px rgba(196, 141, 43, 0.3);
+}
+
+.quiz-rune.is-correct {
+  background: linear-gradient(135deg, #d8a735, #5a8f63);
+  border-color: #3f6e47;
+  box-shadow: 0 0 6px rgba(90, 143, 99, 0.5);
+}
+
+.quiz-rune.is-wrong {
+  background: #a78bfa;
+  border-color: #7c3aed;
+  box-shadow: 0 0 6px rgba(139, 92, 246, 0.45);
+}
+
+/* =====================================================================
+   FAZA 2: LOT ISKIER (#sparkLayer) I UNBOXING
+   ===================================================================== */
+#sparkLayer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+  overflow: hidden;
+}
+
+.spark-pixel {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  background: #ffe58f;
+  box-shadow: 0 0 8px 2px rgba(245, 214, 138, 0.9);
+  border-radius: 1px;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.mystery-cloche {
+  background: radial-gradient(circle at 50% 42%, rgba(245, 214, 138, 0.28), rgba(42, 28, 19, 0.92) 70%);
+  border: 2px solid #c69848;
+  box-shadow: 0 0 24px rgba(227, 181, 87, 0.28);
+  animation: clochePulse 2s ease-in-out infinite;
+}
+
+@keyframes clochePulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 18px rgba(227, 181, 87, 0.25); }
+  50% { transform: scale(1.04); box-shadow: 0 0 32px rgba(245, 214, 138, 0.55); }
+}
+
+.rarity-badge-common {
+  background: #2f2117;
+  color: #e6d2ad;
+  border: 1px solid #7c5636;
+}
+
+.rarity-badge-rare {
+  background: linear-gradient(135deg, #4c1d95, #9a6b1f);
+  color: #fff3c4;
+  border: 1px solid #f5d68a;
+  box-shadow: 0 0 12px rgba(245, 214, 138, 0.45);
+}
+
+/* =====================================================================
+   FAZA 2: STONOWANE PRZYCISKI SECONDARY / GHOST
+   ===================================================================== */
+.alch-btn-saved {
+  background: #e9dcc2 !important;
+  color: #4f3a24 !important;
+  border: 1px solid #bfa06a !important;
+  box-shadow: none !important;
+}
+
+.alch-btn-ghost {
+  background: transparent;
+  color: #6b4827;
+  border: 1px solid transparent;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.alch-btn-ghost:hover {
+  background: rgba(107, 72, 39, 0.08);
+  border-color: rgba(107, 72, 39, 0.25);
+}
+
+/* =====================================================================
+   FAZA 2: KOMPAKTOWY STICKY CANVAS NA MOBILE (< lg)
+   ===================================================================== */
+@media (max-width: 1023px) {
+  #workshopCanvasPanel.is-study-compact {
+    position: sticky;
+    top: 56px;
+    z-index: 30;
+    border-radius: 0.75rem;
+  }
+  #workshopCanvasPanel.is-study-compact #workshopCanvasFrame {
+    aspect-ratio: auto;
+    height: 116px;
+  }
+  #workshopCanvasPanel.is-study-compact #workshopCanvas {
+    object-fit: cover;
+    object-position: center 62%;
+  }
+}
+
+/* =====================================================================
+   FAZA 3: BIBLIOTEKA — HOVER I ROZŚWIETLENIE OKŁADEK
+   ===================================================================== */
+.library-book-card {
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease, filter 0.18s ease;
+}
+.library-book-card:hover {
+  transform: translateY(-4px);
+  border-color: #c69848 !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 16px rgba(245, 214, 138, 0.16);
+}
+.library-book-card.is-selected:hover {
+  box-shadow: 0 0 0 2px #f5d379, 0 10px 24px rgba(0, 0, 0, 0.38), 0 0 22px rgba(245, 185, 66, 0.55);
+}
+
+/* =====================================================================
+   FAZA 3: ZŁOTE NOTATKI — BADGE KSIĘGI I PRZYCISKI AKCJI
+   ===================================================================== */
+.note-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #e6d2ad;
+  background: rgba(91, 61, 40, 0.45);
+  border: 1px solid rgba(198, 152, 72, 0.35);
+}
+
+.note-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(91, 61, 40, 0.7);
+  background: rgba(33, 22, 16, 0.75);
+  color: #cbb48c;
+  cursor: pointer;
+  transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.note-icon-btn:hover {
+  color: #f5d68a;
+  border-color: #c69848;
+  background: rgba(58, 39, 25, 0.9);
+}
+
+.note-icon-btn.is-danger:hover {
+  color: #fca5a5;
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.35);
 }
