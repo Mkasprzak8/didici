@@ -18,6 +18,81 @@ window.Didici = window.Didici || {};
   ];
 
   /* ===================================================================
+     0. POMOCNIKI TYTUŁÓW I GRANIC WYRAZÓW (FAZA 1)
+     =================================================================== */
+  function truncateAtWordBoundary(text, maxLen = 64) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (clean.length <= maxLen) return clean;
+    const sliced = clean.slice(0, maxLen);
+    const lastSpace = sliced.lastIndexOf(" ");
+    const base = lastSpace > Math.floor(maxLen * 0.45) ? sliced.slice(0, lastSpace) : sliced;
+    return base.replace(/[,;:\-–—]+$/, "").trim() + "…";
+  }
+
+  function extractTitleAndBody(rawChunk, fallbackIndex = 0) {
+    const text = String(rawChunk || "").replace(/\r\n/g, "\n").trim();
+    if (!text) {
+      return { title: `Zagadnienie #${fallbackIndex + 1}`, body: "" };
+    }
+
+    // 1. Wielowierszowy fragment — pierwszy krótki wiersz jako tytuł (bez dublowania w treści)
+    const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length >= 2 && lines[0].length <= 90) {
+      const heading = lines[0].replace(/[:•\-–—]+$/, "").trim();
+      const rest = lines.slice(1).join("\n").trim();
+      if (heading.length >= 2 && rest.length >= 6) {
+        return {
+          title: truncateAtWordBoundary(heading, 72),
+          body: rest
+        };
+      }
+    }
+
+    // 2. Nagłówek przed ":" lub "•" — usuń duplikat z początku treści
+    const sepMatch = text.match(/^([^:•\n]{3,72})\s*([:•])\s+([\s\S]+)$/);
+    if (sepMatch) {
+      const heading = sepMatch[1].trim();
+      const sep = sepMatch[2];
+      const rest = sepMatch[3].trim();
+      if (rest.length >= 12) {
+        return {
+          title: truncateAtWordBoundary(heading, 72),
+          body: sep === "•" ? `• ${rest}` : rest
+        };
+      }
+    }
+
+    // 3. Zwykły akapit — tytuł cięty wyłącznie na granicy pełnego wyrazu
+    const firstSentence = text.split(/(?<=[.!?])\s+/)[0] || text;
+    const strippedLead = firstSentence.replace(/\(.*?\)/g, "").replace(/\s+/g, " ").trim();
+    const title = truncateAtWordBoundary(strippedLead || firstSentence, 64);
+
+    // Jeśli akapit ma kolejne zdania, a całe pierwsze zdanie posłużyło za tytuł — nie dubluj
+    if (text.length > firstSentence.length + 12 && !title.endsWith("…")) {
+      return {
+        title,
+        body: text.slice(firstSentence.length).trim()
+      };
+    }
+
+    return {
+      title: title || `Zagadnienie #${fallbackIndex + 1}`,
+      body: text
+    };
+  }
+
+  function stripDuplicateHeading(title, body) {
+    const cleanTitle = String(title || "").replace(/…$/, "").trim();
+    const cleanBody = String(body || "").trim();
+    if (!cleanTitle || !cleanBody) return cleanBody;
+
+    const escaped = cleanTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const dupRx = new RegExp(`^${escaped}\\s*[:•\\-–—]\\s+`, "i");
+    const stripped = cleanBody.replace(dupRx, "").trim();
+    return stripped.length >= 12 ? stripped : cleanBody;
+  }
+
+  /* ===================================================================
      1. EKSTRAKCJA PDF / TXT PO STRONIE PRZEGLĄDARKI
      =================================================================== */
   async function extractFromFile(file) {
@@ -187,7 +262,7 @@ window.Didici = window.Didici || {};
 
     const cleanText = (kept.length ? kept : blocks).join("\n\n");
     const firstSentence = (kept[0] || blocks[0] || "Materiał do nauki").split(/[.!?]/)[0].trim();
-    const detectedTopic = firstSentence.length > 65 ? firstSentence.slice(0, 62) + "…" : firstSentence;
+    const detectedTopic = truncateAtWordBoundary(firstSentence, 64);
 
     return {
       cleanedByAi: false,
@@ -217,7 +292,7 @@ window.Didici = window.Didici || {};
       const data = await callGeminiWithRetry(prompt, trimmedKey, onToast);
       return {
         cleanedByAi: true,
-        detectedTopic: String(data.detectedTopic || "Materiał do nauki"),
+        detectedTopic: truncateAtWordBoundary(String(data.detectedTopic || "Materiał do nauki"), 72),
         detectedScope: String(data.detectedScope || "Oczyszczono kontekstowo przez AI"),
         removedItems: Array.isArray(data.removedItems) ? data.removedItems : [],
         rawText: raw,
@@ -233,7 +308,7 @@ window.Didici = window.Didici || {};
   }
 
   /* ===================================================================
-     4. PODZIAŁ NA KRÓTKIE CHUNKI WIEDZY (AI + FALLBACK LOKALNY)
+     4. PODZIAŁ NA KRÓTKIE CHUNKI WIEDZY I FALLBACK FISZEK (AI + LOKALNY)
      =================================================================== */
   function buildLocalKnowledgeChunks(cleanText) {
     const normalized = String(cleanText || "").replace(/\r\n/g, "\n").trim();
@@ -242,17 +317,25 @@ window.Didici = window.Didici || {};
     const rawParagraphs = normalized
       .split(/\n{2,}/)
       .map((p) => p.trim())
-      .filter((p) => p.length >= 15);
+      .filter((p) => p.length >= 12);
 
     const blocks = [];
     for (const para of rawParagraphs.length ? rawParagraphs : [normalized]) {
-      if (para.length <= 360) {
+      // Jeśli akapit zawiera pary Pytanie | Odpowiedź, zachowaj każdą linię osobno
+      if (para.includes("|")) {
+        para.split(/\n+/).map((l) => l.trim()).filter(Boolean).forEach((line) => blocks.push(line));
+        continue;
+      }
+
+      // Zachowaj bloki listowe z punktorami w całości, jeśli nie są ekstremalnie długie
+      const hasBullets = /(?:^|\n)\s*(?:•|-)\s+/.test(para) || /\s+•\s+/.test(para);
+      if (para.length <= 420 || (hasBullets && para.length <= 680)) {
         blocks.push(para);
       } else {
         const sentences = para.split(/(?<=[.!?])\s+/).filter(Boolean);
         let acc = "";
         for (const s of sentences) {
-          if (acc && (acc.length + s.length + 1) > 320) {
+          if (acc && acc.length + s.length + 1 > 340) {
             blocks.push(acc.trim());
             acc = s;
           } else {
@@ -264,18 +347,74 @@ window.Didici = window.Didici || {};
     }
 
     return blocks.map((chunk, idx) => {
-      const firstSent = chunk.split(/(?<=[.!?])\s+/)[0] || chunk;
-      const cleanLead = firstSent.replace(/[()[\]]/g, "").trim();
-      const words = cleanLead.split(/\s+/).slice(0, 6).join(" ");
-      const title = words.length > 54 ? words.slice(0, 51) + "…" : words;
+      // Obsługa formatu Pytanie | Odpowiedź | (opcjonalne) Wyjaśnienie
+      if (chunk.includes("|")) {
+        const parts = chunk.split("|").map((p) => p.trim());
+        if (parts[0] && parts[1]) {
+          return {
+            id: `chunk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            module: `Moduł ${Math.floor(idx / 5) + 1}`,
+            title: truncateAtWordBoundary(parts[0], 72),
+            content: parts[1],
+            mastered: false
+          };
+        }
+      }
+
+      const { title, body } = extractTitleAndBody(chunk, idx);
       return {
         id: `chunk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
         module: `Moduł ${Math.floor(idx / 5) + 1}`,
         title: title || `Zagadnienie ${idx + 1}`,
-        content: chunk,
+        content: body || chunk,
         mastered: false
       };
     });
+  }
+
+  function buildFlashcardsFallback(rawText, limit = 30) {
+    const normalized = String(rawText || "").replace(/\r\n/g, "\n").trim();
+    if (!normalized) return [];
+
+    const items = [];
+    const lines = normalized.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+
+    for (const line of lines) {
+      if (items.length >= limit) break;
+
+      if (line.includes("|")) {
+        const [q, a, exp] = line.split("|").map((p) => p.trim());
+        if (q && a) {
+          items.push({
+            title: truncateAtWordBoundary(q, 72),
+            content: a,
+            question: q,
+            answer: a,
+            explanation: exp || "Karta z pary Pytanie | Odpowiedź.",
+            options: null,
+            correctIndex: null
+          });
+          continue;
+        }
+      }
+
+      const sents = line.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length >= 24);
+      for (const sent of sents) {
+        if (items.length >= limit) break;
+        const { title, body } = extractTitleAndBody(sent, items.length);
+        items.push({
+          title,
+          content: body || sent,
+          question: `Wyjaśnij własnymi słowami: ${title}?`,
+          answer: body || sent,
+          explanation: "Tryb fiszek (bez generowania testu A–D bez klucza AI).",
+          options: null,
+          correctIndex: null
+        });
+      }
+    }
+
+    return items;
   }
 
   async function chunkKnowledgeText({ cleanText, apiKey, onToast } = {}) {
@@ -291,7 +430,7 @@ window.Didici = window.Didici || {};
       "Jesteś ekspertem dydaktyki i projektowania mikro-lekcji. Podziel CAŁY poniższy oczyszczony tekst edukacyjny na krótkie, przyswajalne fragmenty wiedzy (chunki), aby student nie czytał ściany tekstu.",
       "Zasady:",
       "1. Nie pomijaj żadnej ważnej informacji merytorycznej z tekstu — pokryj cały materiał od początku do końca.",
-      "2. Każdy chunk musi mieć zwięzły, konkretny tytuł (`title`, 2–7 słów) oraz krótką, klarowną treść (`content`, 1–3 zdania, po polsku).",
+      "2. Każdy chunk musi mieć zwięzły, konkretny tytuł (`title`, 2–7 słów, bez dwukropka na końcu) oraz krótką, klarowną treść (`content`, 1–3 zdania lub lista z punktorami `• `, po polsku). Nie powtarzaj tytułu na początku treści.",
       '3. Przykład dobrego chunku: {"title":"Model wielomagazynowy pamięci","content":"Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968) dzieli pamięć na sensoryczną, krótkotrwałą oraz długotrwałą."}',
       'Zwróć WYŁĄCZNIE poprawny JSON w schemacie: {"chunks":[{"title":"...","content":"..."}]}',
       "OCZYSZCZONY TEKST:",
@@ -304,13 +443,17 @@ window.Didici = window.Didici || {};
       const list = Array.isArray(data.chunks) ? data.chunks : [];
       const mapped = list
         .filter((c) => c && String(c.content || "").trim())
-        .map((c, idx) => ({
-          id: `chunk-ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-          module: `Moduł ${Math.floor(idx / 5) + 1}`,
-          title: String(c.title || `Zagadnienie ${idx + 1}`).trim(),
-          content: String(c.content || "").trim(),
-          mastered: false
-        }));
+        .map((c, idx) => {
+          const title = truncateAtWordBoundary(String(c.title || `Zagadnienie ${idx + 1}`).replace(/[:•\-–—]+$/, "").trim(), 72);
+          const content = stripDuplicateHeading(title, String(c.content || "").trim());
+          return {
+            id: `chunk-ai-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            module: `Moduł ${Math.floor(idx / 5) + 1}`,
+            title,
+            content,
+            mastered: false
+          };
+        });
 
       if (!mapped.length) throw new Error("AI nie zwróciło poprawnych fragmentów wiedzy.");
       return mapped;
@@ -416,7 +559,7 @@ window.Didici = window.Didici || {};
   function formatQuizAsTxt(quiz) {
     const letters = ["A", "B", "C", "D"];
     const lines = [];
-    lines.push(`DIDICI — TEST WIEDZY`);
+    lines.push("DIDICI — TEST WIEDZY");
     lines.push(`Źródło: ${quiz.sourceTitle || "Materiał"}`);
     lines.push(`Data utworzenia: ${quiz.createdAt || new Date().toLocaleString("pl-PL")}`);
     lines.push(`Liczba pytań: ${(quiz.questions || []).length}`);
@@ -458,7 +601,10 @@ window.Didici = window.Didici || {};
     extractFromFile,
     cleanNoiseLocal,
     cleanNoiseWithAI,
+    truncateAtWordBoundary,
+    extractTitleAndBody,
     buildLocalKnowledgeChunks,
+    buildFlashcardsFallback,
     chunkKnowledgeText,
     shuffleOptionsWithAnswer,
     generateQuizWithAI,
