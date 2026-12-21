@@ -23,7 +23,7 @@
   <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none" role="status" aria-live="polite"></div>
 
   <div id="appShell" class="min-h-screen flex flex-col">
-    <div id="loaderFallback" class="hidden m-auto p-6 max-w-md text-center text-sm bg-[#2a1c13] border border-[#c69848] rounded-xl"></div>
+    <div id="loaderFallback" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[110] p-4 max-w-md w-[calc(100vw-2rem)] text-center text-sm bg-[#2a1c13] border border-[#c69848] rounded-xl shadow-2xl"></div>
 
     <!-- NAGŁÓWEK -->
     <header class="sticky top-0 z-40 border-b border-[#5b3d28]/80 bg-[#211610]/95 backdrop-blur">
@@ -45,7 +45,7 @@
 
           <!-- PRZYCISK GLOBALNEGO KLUCZA API -->
           <button id="apiMenuBtn" type="button" class="api-nav-btn ml-1" title="Ustaw klucz Gemini API">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
             </svg>
             <span>api</span>
@@ -55,7 +55,7 @@
           <!-- MENU DŹWIĘKU -->
           <div class="relative">
             <button id="soundMenuBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[#5b3d28] bg-[#2a1c13] text-xs cursor-pointer text-[#f4ead5]" aria-label="Dźwięk">
-              <svg class="w-4 h-4 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg class="w-4 h-4 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
                 <path id="soundIconWave1" d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 <path id="soundIconWave2" d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
@@ -82,11 +82,31 @@
 
       <!-- ROZWIJANY PASEK KLUCZA GEMINI API -->
       <div id="apiKeyBar" class="hidden api-key-bar px-4 py-2.5">
-        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-end gap-2">
-          <span id="apiKeyStatusText" class="text-[11px] text-[#cbb48c] mr-auto">Brak zapisanego klucza</span>
-          <input id="globalApiKeyInput" type="password" placeholder="Tu wklej klucz API" class="alch-input !w-full sm:!w-72 !py-1.5 text-xs" />
-          <button id="saveGlobalApiKeyBtn" type="button" class="alch-btn alch-btn-gold !min-h-[34px] !py-1 text-xs">Zapisz</button>
-          <button id="clearGlobalApiKeyBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] !py-1 text-xs">Usuń</button>
+        <div class="max-w-6xl mx-auto flex flex-col gap-1.5">
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <span id="apiKeyStatusText" class="text-[11px] text-[#cbb48c] mr-auto">Brak zapisanego klucza</span>
+            <div class="relative w-full sm:w-72">
+              <input id="globalApiKeyInput" type="password" placeholder="Tu wklej klucz API" class="alch-input !w-full !py-1.5 !pr-9 text-xs" />
+              <button id="toggleApiKeyVisibilityBtn" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 text-[#cbb48c] hover:text-[#f5d68a] bg-transparent border-0 cursor-pointer p-1" aria-label="Pokaż klucz API" title="Pokaż/ukryj klucz API">
+                <svg id="apiEyeIconOpen" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+                <svg id="apiEyeIconClosed" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path>
+                  <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path>
+                  <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path>
+                  <line x1="2" y1="2" x2="22" y2="22"></line>
+                </svg>
+              </button>
+            </div>
+            <button id="saveGlobalApiKeyBtn" type="button" class="alch-btn alch-btn-gold !min-h-[34px] !py-1 text-xs">Zapisz</button>
+            <button id="clearGlobalApiKeyBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] !py-1 text-xs">Usuń</button>
+          </div>
+          <p class="text-[11px] text-[#cbb48c]/85 text-right">
+            Klucz jest zapisywany lokalnie w przeglądarce •
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="underline text-[#f5d68a] hover:text-[#ffe8ad]">Uzyskaj darmowy klucz w Google AI Studio</a>
+          </p>
         </div>
       </div>
     </header>
@@ -96,13 +116,18 @@
 
       <!-- WIDOK 1: PRACOWNIA -->
       <section id="viewPracownia" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div class="lg:col-span-5 alch-panel overflow-hidden">
+        <div id="workshopCanvasPanel" class="lg:col-span-5 lg:sticky lg:top-20 alch-panel overflow-hidden">
           <div class="relative aspect-video bg-[#17100c]">
             <canvas id="workshopCanvas" class="w-full h-full block"></canvas>
             <div class="absolute top-2 left-2 right-2 flex flex-wrap gap-1.5 text-[11px]">
-              <span id="pillStreak" class="px-2 py-0.5 rounded-full bg-[#241710]/85 border border-[#7c5636]">Seria: 0</span>
-              <span id="pillStars" class="px-2 py-0.5 rounded-full bg-[#241710]/85 border border-[#7c5636]">★ 0</span>
-              <span id="pillStage" class="px-2 py-0.5 rounded-full bg-[#241710]/85 border border-[#7c5636]">Rośliny • 1/4</span>
+              <span id="pillStreak" class="px-2 py-0.5 rounded-full bg-[#241710]/85 border border-[#7c5636] inline-flex items-center gap-1" title="Seria poprawnych odpowiedzi — co 5 zmienia barwę płomienia">
+                <span id="pillStreakText">Płomień: 0</span>
+              </span>
+              <span id="pillStars" class="px-2 py-0.5 rounded-full bg-[#241710]/85 border border-[#7c5636] inline-flex items-center gap-1" title="Zdobyte gwiazdki rozświetlające okno pracowni">
+                <span aria-hidden="true">★</span>
+                <span id="pillStarsText">0</span>
+              </span>
+              <span id="pillStage" class="px-2 py-0.5 rounded-full bg-[#241710]/85 border border-[#7c5636]" title="Etap wzrostu bieżącego okazu (4 etapy = nowy okaz w Kolekcji)">Rośliny • 1/4</span>
             </div>
           </div>
         </div>
@@ -128,16 +153,37 @@
               <div id="startShelfTiles" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
             </div>
 
+            <!-- CEL POLOWANIA (NASTĘPNY OKAZ) -->
+            <div class="rounded-xl border border-[#593c27] bg-[#1a110c]/90 p-3 flex items-center gap-3">
+              <div class="relative w-12 h-12 rounded-lg bg-[#251811] border border-[#61422b] flex items-center justify-center shrink-0">
+                <canvas id="nextSpecimenSilhouette" width="48" height="48" class="w-10 h-10 pixelated"></canvas>
+                <span id="nextSpecimenQuestionMark" class="absolute inset-0 flex items-center justify-center font-display text-lg text-[#f5d68a]/90 pointer-events-none">?</span>
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="text-[11px] uppercase tracking-wider text-[#cbb48c]">Cel bieżącej sesji</p>
+                <p class="text-sm font-semibold text-[#f5d68a] truncate">
+                  Półka: <span id="nextSpecimenShelfName">Rośliny</span>
+                </p>
+              </div>
+              <span id="nextSpecimenProgressPill" class="px-2.5 py-1 rounded-full bg-[#2a1c13] border border-[#7c5636] text-xs font-semibold text-[#f5d68a]">0/6</span>
+            </div>
+
             <div class="flex flex-wrap gap-2.5 pt-1">
               <button id="startPhase1Btn" type="button" class="alch-btn alch-btn-gold flex-1 text-sm">Nauka / Fiszki</button>
-              <button id="startPhase2DirectBtn" type="button" class="alch-btn alch-btn-wood flex-1 text-sm">? Test (Quiz A–D)</button>
+              <button id="startPhase2DirectBtn" type="button" class="alch-btn alch-btn-wood flex-1 text-sm inline-flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m9 12 2 2 4-4"></path></svg>
+                <span>Test (Quiz A–D)</span>
+              </button>
             </div>
           </div>
 
           <!-- STAN FAZA 1: NAUKA / FISZKI -->
           <div id="studioStatePhase1" class="hidden parchment-card p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <button id="phase1BackBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] text-xs">← Wróć</button>
+              <button id="phase1BackBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] text-xs inline-flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>
+                <span>Wróć</span>
+              </button>
 
               <!-- PRZEŁĄCZNIK NAUKA / FISZKI -->
               <div class="study-mode-switch" role="group" aria-label="Tryb nauki">
@@ -146,23 +192,23 @@
               </div>
 
               <span id="phase1Counter" class="text-xs font-bold text-[#4a2f18]">1 / 1</span>
-              <button id="goldenFeatherBtn" type="button" class="alch-btn alch-btn-gold !min-h-[34px] text-xs">🪶 Zapisz do notatek</button>
+              <button id="goldenFeatherBtn" type="button" class="alch-btn alch-btn-gold !min-h-[34px] text-xs inline-flex items-center gap-1.5">Zapisz do notatek</button>
             </div>
 
             <div class="space-y-2.5">
               <p id="phase1BookTitle" class="text-[11px] uppercase tracking-wider font-semibold text-[#6b4827]"></p>
-              <h2 id="phase1CardTitle" class="font-display text-2xl text-[#3d2612]"></h2>
+              <h2 id="phase1CardTitle" class="font-editorial text-2xl font-semibold text-[#3d2612] leading-snug"></h2>
 
               <div id="phase1CardBodyBox" class="flashcard-body-box">
-                <p id="phase1CardBody" class="font-reading text-[#2c1e12]"></p>
-                <p id="phase1FlashcardHint" class="hidden font-hint text-sm text-[#6b4827] select-none">Kliknij, aby odsłonić treść</p>
+                <div id="phase1CardBody" class="font-reading text-[#2c1e12]"></div>
+                <p id="phase1FlashcardHint" class="hidden font-hint text-sm text-[#6b4827] select-none">Kliknij lub naciśnij Spację, aby odsłonić treść</p>
               </div>
             </div>
 
             <div class="space-y-1">
               <div class="flex justify-between text-xs text-[#5b3d24]">
                 <span>Esencja wiedzy</span>
-                <span id="phase1EssencePct">0%</span>
+                <span id="phase1EssenceDrops">0 / 1 kropli esencji</span>
               </div>
               <div id="alembicLiquidRect" class="w-full h-2.5 rounded-full bg-[#d8c39e] overflow-hidden">
                 <div id="phase1ProgressBar" class="h-full bg-[#c48d2b] transition-all" style="width:0%"></div>
@@ -170,47 +216,92 @@
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <button id="phase1PrevBtn" type="button" class="alch-btn alch-btn-wood text-xs">← Poprzedni</button>
-              <button id="phase1DidiciBtn" type="button" class="alch-btn alch-btn-gold flex-1">Didici — przyswojono</button>
+              <button id="phase1PrevBtn" type="button" class="alch-btn alch-btn-wood text-xs" title="Poprzedni fragment (←)">← Poprzedni</button>
+              <button id="phase1NextNeutralBtn" type="button" class="alch-btn alch-btn-wood text-xs" title="Następny fragment bez zaliczania (→)">Następny →</button>
+              <button id="phase1RepeatLaterBtn" type="button" class="hidden alch-btn alch-btn-wood text-xs">Powtórz później</button>
+              <button id="phase1DidiciBtn" type="button" class="alch-btn alch-btn-gold flex-1">
+                <span id="phase1DidiciLabel">Didici</span>
+              </button>
               <button id="finishStudyRewardBtn" type="button" class="hidden alch-btn alch-btn-gold flex-1">Odbierz nagrodę alchemika ★</button>
-              <button id="phase1OpenQuizBtn" type="button" class="alch-btn alch-btn-sage text-xs" title="Otwórz testy dla tej księgi">? Test</button>
+              <button id="phase1OpenQuizBtn" type="button" class="alch-btn alch-btn-sage text-xs inline-flex items-center gap-1.5" title="Otwórz testy dla tej księgi">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m9 12 2 2 4-4"></path></svg>
+                <span id="phase1OpenQuizLabel">Test</span>
+              </button>
             </div>
           </div>
 
           <!-- STAN FAZA 2: QUIZ A–D -->
           <div id="studioStatePhase2" class="hidden parchment-card p-5 space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <button id="phase2BackBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] text-xs">← Wróć</button>
-              <span id="phase2QuizTitle" class="text-xs font-semibold text-[#5b3d24] truncate max-w-[200px]"></span>
-              <span id="phase2Counter" class="text-xs font-bold text-[#3d2612]">0 / 1</span>
-              <button id="phase2ExportTxtBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] text-xs">Pobierz test (.txt)</button>
+              <button id="phase2BackBtn" type="button" class="alch-btn alch-btn-wood !min-h-[34px] text-xs inline-flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>
+                <span>Wróć</span>
+              </button>
+              <span id="phase2QuizTitle" class="text-xs font-semibold text-[#5b3d24] truncate max-w-[180px]"></span>
+              <div class="flex items-center gap-2 text-xs font-bold text-[#3d2612]">
+                <span id="phase2Counter">Pytanie 1 / 1</span>
+                <span class="px-2 py-0.5 rounded-full bg-[#e6d6b5] text-[#2e5a36] inline-flex items-center gap-1" title="Poprawne odpowiedzi">
+                  <span>✓</span>
+                  <span id="phase2CorrectCountText">0</span>
+                </span>
+              </div>
+              <button id="phase2ExportTxtBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[#b4905a]/70 bg-transparent hover:bg-[#ead8b4] text-[#5b3d24] text-xs cursor-pointer inline-flex items-center gap-1" title="Pobierz test jako plik tekstowy (.txt)">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <span>.txt</span>
+              </button>
             </div>
 
-            <div class="w-full h-2 rounded-full bg-[#d8c39e] overflow-hidden">
+            <!-- RUNY POSTĘPU (<= 20 pytań) LUB PASEK (> 20 pytań) -->
+            <div id="phase2RunesContainer" class="flex flex-wrap items-center gap-1.5"></div>
+            <div id="phase2BarWrapper" class="hidden w-full h-2 rounded-full bg-[#d8c39e] overflow-hidden">
               <div id="phase2ProgressBar" class="h-full bg-[#5a8f63] transition-all" style="width:0%"></div>
             </div>
 
-            <h2 id="phase2QuestionText" class="font-display text-xl text-[#3d2612]"></h2>
+            <h2 id="phase2QuestionText" class="font-editorial text-xl font-semibold text-[#3d2612] leading-snug"></h2>
 
             <div id="phase2McqContainer" class="space-y-2"></div>
 
             <div id="phase2FeedbackBox" class="hidden space-y-2 rounded-xl bg-[#f3e6cc] p-4 border border-[#bfa06a]">
-              <p id="phase2FeedbackTitle" class="font-display text-lg text-[#3d2612]"></p>
+              <p id="phase2FeedbackTitle" class="font-editorial text-lg font-semibold text-[#3d2612]"></p>
               <p id="phase2FeedbackAnswer" class="text-sm font-semibold text-[#2c1e12]"></p>
               <p id="phase2FeedbackExplain" class="text-xs italic text-[#5b3d24]"></p>
               <button id="phase2ConfirmDidiciBtn" type="button" class="alch-btn alch-btn-gold w-full text-sm">Dalej →</button>
             </div>
           </div>
 
-          <!-- STAN NAGRODA -->
+          <!-- STAN NAGRODA (2-ETAPOWY UNBOXING) -->
           <div id="studioStateReward" class="hidden alch-panel p-6 text-center space-y-4">
-            <p id="rewardSourceBadge" class="text-xs uppercase tracking-widest text-[#e3b557]">Sesja zakończona</p>
-            <canvas id="rewardSpecimenCanvas" width="128" height="128" class="w-32 h-32 mx-auto pixelated"></canvas>
-            <h2 id="rewardSpecimenName" class="font-display text-2xl text-[#f5d68a]"></h2>
-            <p id="rewardSpecimenDesc" class="text-sm text-[#e0cda8] max-w-md mx-auto"></p>
-            <div class="flex flex-wrap justify-center gap-2.5 pt-2">
-              <button id="placeOnShelfBtn" type="button" class="alch-btn alch-btn-gold text-sm">Odłóż na półkę</button>
-              <button id="rewardGoCollectionBtn" type="button" class="alch-btn alch-btn-wood text-sm">Zobacz Kolekcję</button>
+            <p id="rewardSourceBadge" class="text-xs uppercase tracking-widest text-[#e3b557]">Transmutacja udana!</p>
+
+            <!-- ETAP 1: TAJEMNICZY OKAZ -->
+            <div id="rewardStageMystery" class="py-6 space-y-4">
+              <div class="w-28 h-28 mx-auto rounded-full bg-[#241710] border-2 border-[#e3b557] flex items-center justify-center shadow-lg">
+                <span class="font-display text-4xl text-[#f5d68a]">?</span>
+              </div>
+              <p class="text-sm text-[#e0cda8]">W kociołku uformował się nowy okaz alchemiczny.</p>
+              <button id="revealSpecimenBtn" type="button" class="alch-btn alch-btn-gold text-sm px-6">Odsłoń okaz ★</button>
+            </div>
+
+            <!-- ETAP 2: ODSŁONIĘTY OKAZ -->
+            <div id="rewardStageRevealed" class="hidden space-y-4">
+              <div>
+                <span id="rewardRarityBadge" class="inline-block text-xs font-semibold px-3 py-1 rounded-full rarity-badge-common">Zwykły</span>
+              </div>
+              <canvas id="rewardSpecimenCanvas" width="128" height="128" class="w-32 h-32 mx-auto pixelated"></canvas>
+              <h2 id="rewardSpecimenName" class="font-display text-2xl text-[#f5d68a]"></h2>
+              <p id="rewardSpecimenDesc" class="text-sm text-[#e0cda8] max-w-md mx-auto"></p>
+
+              <div class="max-w-sm mx-auto space-y-1.5 pt-1">
+                <p id="rewardShelfProgressText" class="text-xs text-[#cbb48c]"></p>
+                <div class="w-full h-2 rounded-full bg-[#2a1c13] overflow-hidden border border-[#5b3d28]">
+                  <div id="rewardShelfProgressBar" class="h-full bg-[#e3b557] transition-all" style="width:0%"></div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap justify-center gap-2.5 pt-2">
+                <button id="placeOnShelfBtn" type="button" class="alch-btn alch-btn-gold text-sm">Odłóż na półkę</button>
+                <button id="rewardGoCollectionBtn" type="button" class="alch-btn alch-btn-wood text-sm">Zobacz Kolekcję</button>
+              </div>
             </div>
           </div>
         </div>
@@ -233,7 +324,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 class="font-display text-2xl text-[#f5d68a]">Biblioteka Ksiąg</h1>
-            <p class="text-xs text-[#cbb48c]">Pod każdą księgą znajdziesz ikonę nauki/fiszek oraz ikonę <strong class="text-[#d7f2da]">?</strong> do generowania i pobierania testów.</p>
+            <p class="text-xs text-[#cbb48c]">Kliknij okładkę, aby otworzyć podgląd, lub użyj przycisków pod księgą (Nauka/Fiszki, Testy AI, Podgląd).</p>
           </div>
           <button id="addShelfBtn" type="button" class="alch-btn alch-btn-gold text-xs">+ Nowa półka</button>
         </div>
@@ -245,8 +336,10 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h1 class="font-display text-2xl text-[#f5d68a]">Złote Notatki</h1>
           <div class="flex flex-wrap gap-2">
-            <button id="notebookQuizBtn" type="button" class="alch-btn alch-btn-sage text-xs" title="Wygeneruj lub uruchom test z zapisanych notatek">
-              <span class="font-bold">?</span> Test z notatek <span id="notebookQuizCountBadge" class="opacity-85"></span>
+            <button id="notebookQuizBtn" type="button" class="alch-btn alch-btn-sage text-xs inline-flex items-center gap-1.5" title="Wygeneruj lub uruchom test z zapisanych notatek">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m9 12 2 2 4-4"></path></svg>
+              <span>Test z notatek</span>
+              <span id="notebookQuizCountBadge" class="hidden px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold"></span>
             </button>
             <button id="copyAllNotesBtn" type="button" class="alch-btn alch-btn-wood text-xs">Kopiuj wszystkie</button>
           </div>
@@ -256,23 +349,25 @@
     </main>
   </div>
 
-  <!-- MODAL: DODAJ KSIĘGĘ (TYLKO INGESTION, ODSZUMIANIE I CHUNKING) -->
-  <div id="addBookModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  <!-- MODAL: DODAJ KSIĘGĘ (INGESTION, ODSZUMIANIE I CHUNKING) -->
+  <div id="addBookModal" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="addBookModalTitle" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="alch-panel max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
       <div class="flex items-center justify-between">
-        <h2 class="font-display text-xl text-[#f5d68a]">Dodaj nową księgę</h2>
-        <button id="closeAddBookModalBtn" type="button" class="text-sm px-2 py-1 cursor-pointer text-[#f4ead5] bg-transparent border-0">✕</button>
+        <h2 id="addBookModalTitle" class="font-display text-xl text-[#f5d68a]">Dodaj nową księgę</h2>
+        <button id="closeAddBookModalBtn" type="button" class="p-1.5 cursor-pointer text-[#f4ead5] bg-transparent border-0" aria-label="Zamknij">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
       </div>
 
       <p class="text-xs text-[#cbb48c]">Wgraj PDF/TXT lub wklej notatki. Aplikacja oczyści tekst ze szumu i podzieli go na krótkie fragmenty wiedzy do nauki i fiszek.</p>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="text-xs text-[#d9c192]">Półka</label>
+          <label for="bookShelfSelect" class="text-xs text-[#d9c192]">Półka</label>
           <select id="bookShelfSelect" class="alch-input mt-1"></select>
         </div>
         <div>
-          <label class="text-xs text-[#d9c192]">Tytuł księgi</label>
+          <label for="bookTitleInput" class="text-xs text-[#d9c192]">Tytuł księgi</label>
           <input id="bookTitleInput" type="text" placeholder="np. Wykład 3 — Pamięć" class="alch-input mt-1" />
         </div>
       </div>
@@ -318,15 +413,17 @@
     </div>
   </div>
 
-  <!-- MODAL: GENERATOR TESTÓW I ZAPISANE TESTY (?) -->
-  <div id="quizConfigModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  <!-- MODAL: GENERATOR TESTÓW I ZAPISANE TESTY -->
+  <div id="quizConfigModal" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="quizConfigTitle" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="alch-panel max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
       <div class="flex items-center justify-between">
         <div>
           <h2 id="quizConfigTitle" class="font-display text-xl text-[#f5d68a]">Testy z księgi</h2>
           <p id="quizConfigSourceLabel" class="text-xs text-[#cbb48c]"></p>
         </div>
-        <button id="closeQuizConfigModalBtn" type="button" class="text-sm px-2 py-1 cursor-pointer text-[#f4ead5] bg-transparent border-0">✕</button>
+        <button id="closeQuizConfigModalBtn" type="button" class="p-1.5 cursor-pointer text-[#f4ead5] bg-transparent border-0" aria-label="Zamknij">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
       </div>
 
       <!-- ZAPISANE TESTY -->
@@ -348,7 +445,7 @@
             <input id="quizCountSlider" type="range" min="5" max="50" value="10" class="w-full" />
           </div>
           <div>
-            <label class="text-[#d9c192]">Styl pytań</label>
+            <label for="quizStyleSelect" class="text-[#d9c192]">Styl pytań</label>
             <select id="quizStyleSelect" class="alch-input !py-1.5 mt-1 text-xs">
               <option value="zrozumienie">Zrozumienie i mechanizmy</option>
               <option value="definicje">Definicje i pojęcia</option>
@@ -383,16 +480,21 @@
   </div>
 
   <!-- MODAL: PODGLĄD KSIĘGI -->
-  <div id="bookPreviewModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  <div id="bookPreviewModal" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="previewModalTitle" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="alch-panel max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
       <div class="flex items-center justify-between">
         <h2 id="previewModalTitle" class="font-display text-xl text-[#f5d68a]"></h2>
-        <button id="closeBookPreviewBtn" type="button" class="text-sm px-2 py-1 cursor-pointer text-[#f4ead5] bg-transparent border-0">✕</button>
+        <button id="closeBookPreviewBtn" type="button" class="p-1.5 cursor-pointer text-[#f4ead5] bg-transparent border-0" aria-label="Zamknij">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
       </div>
       <p id="previewScopeLine" class="text-xs text-[#d9c192]"></p>
       <div class="flex flex-wrap gap-2">
         <button id="previewLaunchStudyBtn" type="button" class="alch-btn alch-btn-gold text-xs">Nauka / Fiszki</button>
-        <button id="previewLaunchQuizBtn" type="button" class="alch-btn alch-btn-sage text-xs">? Testy z tej księgi</button>
+        <button id="previewLaunchQuizBtn" type="button" class="alch-btn alch-btn-sage text-xs inline-flex items-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m9 12 2 2 4-4"></path></svg>
+          <span>Testy z tej księgi</span>
+        </button>
         <button id="toggleOutlineSectionBtn" type="button" class="alch-btn alch-btn-wood text-xs">Pokaż/ukryj fragmenty</button>
         <button id="deleteBookPreviewBtn" type="button" class="hidden alch-btn alch-btn-danger text-xs ml-auto">Usuń księgę</button>
       </div>
@@ -403,10 +505,12 @@
   </div>
 
   <!-- MODAL: OKAZ -->
-  <div id="specimenModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  <div id="specimenModal" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="specimenModalName" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="alch-panel max-w-sm w-full p-5 text-center space-y-3">
       <div class="flex justify-end">
-        <button id="closeSpecimenModalBtn" type="button" class="text-sm px-2 py-1 cursor-pointer text-[#f4ead5] bg-transparent border-0">✕</button>
+        <button id="closeSpecimenModalBtn" type="button" class="p-1.5 cursor-pointer text-[#f4ead5] bg-transparent border-0" aria-label="Zamknij">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
       </div>
       <canvas id="specimenModalCanvas" width="128" height="128" class="w-32 h-32 mx-auto pixelated"></canvas>
       <h2 id="specimenModalName" class="font-display text-2xl text-[#f5d68a]"></h2>
@@ -417,7 +521,7 @@
   </div>
 
   <!-- MODAL: DIALOG -->
-  <div id="dialogModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+  <div id="dialogModal" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="dialogModalTitle" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="alch-panel max-w-sm w-full p-5 space-y-3">
       <h3 id="dialogModalTitle" class="font-display text-xl text-[#f5d68a]"></h3>
       <p id="dialogModalMessage" class="text-xs text-[#e0cda8]"></p>
@@ -437,8 +541,13 @@
         if (!el) return;
         el.classList.remove("hidden");
         el.innerHTML =
-          '<p class="font-semibold mb-2 text-[#f5d68a]">Nie udało się uruchomić aplikacji Didici</p>' +
-          '<p class="opacity-85 break-words">' + msg + "</p>";
+          '<div class="flex items-start justify-between gap-2 text-left">' +
+            '<div class="min-w-0">' +
+              '<p class="font-semibold mb-1 text-[#f5d68a]">Wystąpił błąd w aplikacji Didici</p>' +
+              '<p class="opacity-85 break-words text-xs">' + msg + '</p>' +
+            '</div>' +
+            '<button type="button" onclick="this.closest(\'#loaderFallback\').classList.add(\'hidden\')" class="px-1.5 py-0.5 text-[#f4ead5] bg-transparent border-0 cursor-pointer shrink-0" aria-label="Zamknij">✕</button>' +
+          '</div>';
       }
       window.addEventListener("error", (ev) => {
         const detail = ev && ev.message
@@ -448,7 +557,11 @@
       });
       window.addEventListener("unhandledrejection", (ev) => {
         const reason = ev && ev.reason ? (ev.reason.message || String(ev.reason)) : "Nieobsłużony błąd";
-        renderFatal(reason);
+        if (typeof window.showDidiciToast === "function") {
+          window.showDidiciToast("Błąd: " + reason, "error");
+        } else {
+          renderFatal(reason);
+        }
       });
     })();
   </script>
