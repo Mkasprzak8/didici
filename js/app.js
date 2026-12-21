@@ -972,6 +972,11 @@ function startCollectionAnimator() {
   }, 360);
 }
 
+/**
+ * Usuwa jednolite tło (np. różowe/magenta z plików JPEG) ze sprite'ów,
+ * zachowując fioletowe i purpurowe elementy (np. kryształy w gem.jpeg).
+ * Wklej tę funkcję do js/app.js w miejsce istniejącej funkcji removeSpriteBackground.
+ */
 function removeSpriteBackground(canvas) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const w = canvas.width;
@@ -979,7 +984,13 @@ function removeSpriteBackground(canvas) {
   const imgData = ctx.getImageData(0, 0, w, h);
   const data = imgData.data;
 
-  const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + (w - 1)) * 4];
+  // Próbkuj kolor tła z 4 narożników kafelka
+  const corners = [
+    0,
+    (w - 1) * 4,
+    (h - 1) * w * 4,
+    ((h - 1) * w + (w - 1)) * 4
+  ];
   let bgR = 0, bgG = 0, bgB = 0;
   corners.forEach((idx) => {
     bgR += data[idx];
@@ -990,13 +1001,18 @@ function removeSpriteBackground(canvas) {
   bgG /= 4;
   bgB /= 4;
 
+  // Sprawdź, czy tło kafelka jest faktycznie jaskrawo-różowe (magenta)
+  const isMagentaBg = bgR > 180 && bgB > 170 && bgG < 110;
+
+  // Ścisłe dopasowanie koloru tła (pochłania artefakty JPEG, ale zatrzymuje się na fiolecie kryształu)
   const isBgColor = (r, g, b) => {
     const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
-    if (dist < 145) return true;
-    if (r > 150 && b > 140 && g < 120 && r - g > 50 && b - g > 45) return true;
+    if (dist < 78) return true;
+    if (isMagentaBg && r > 215 && b > 195 && g < 75) return true;
     return false;
   };
 
+  // 1. Flood-fill od krawędzi kafelka
   const visited = new Uint8Array(w * h);
   const queue = new Int32Array(w * h);
   let head = 0;
@@ -1026,23 +1042,42 @@ function removeSpriteBackground(canvas) {
     enqueue(x, y - 1);
   }
 
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] === 0) continue;
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    if (r > 210 && b > 190 && g < 75) data[i + 3] = 0;
+  // 2. Usunięcie ewentualnych zamkniętych oczek czystej magenty w środku obiektu
+  if (isMagentaBg) {
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (r > 225 && b > 205 && g < 60) {
+        data[i + 3] = 0;
+      }
+    }
+  }
+
+  // 3. Jednoprzebiegowe czyszczenie 1px obwódki JPEG (na kopii maski alfa — bez efektu domina!)
+  const alphaSnapshot = new Uint8Array(w * h);
+  for (let p = 0; p < w * h; p++) {
+    alphaSnapshot[p] = data[p * 4 + 3];
   }
 
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const p = y * w + x;
-      const i = p * 4;
-      if (data[i + 3] === 0) continue;
+      if (alphaSnapshot[p] === 0) continue;
+
       const nearTransparent =
-        data[(p - 1) * 4 + 3] === 0 || data[(p + 1) * 4 + 3] === 0 ||
-        data[(p - w) * 4 + 3] === 0 || data[(p + w) * 4 + 3] === 0;
+        alphaSnapshot[p - 1] === 0 ||
+        alphaSnapshot[p + 1] === 0 ||
+        alphaSnapshot[p - w] === 0 ||
+        alphaSnapshot[p + w] === 0;
+
       if (nearTransparent) {
+        const i = p * 4;
         const r = data[i], g = data[i + 1], b = data[i + 2];
-        if (r > g + 25 && b > g + 20) data[i + 3] = 0;
+        const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+        // Usuń wyłącznie piksel obwódki bardzo zbliżony do koloru tła (nie dotykaj ciemnego fioletu kryształu)
+        if (dist < 115 && (!isMagentaBg || (r > 185 && b > 165 && g < 115))) {
+          data[i + 3] = 0;
+        }
       }
     }
   }
@@ -1050,51 +1085,6 @@ function removeSpriteBackground(canvas) {
   ctx.putImageData(imgData, 0, 0);
   return canvas;
 }
-
-async function initExternalAssets() {
-  const loadFile = (key) => new Promise((res) => {
-    const url = getAssetUrl(key);
-    if (!url) return res(null);
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => res(img);
-    img.onerror = () => res(null);
-    img.src = url;
-  });
-
-  const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
-    loadFile("background"), loadFile("shelf"), loadFile("plant"),
-    loadFile("gem"), loadFile("butterfly"), loadFile("shroom")
-  ]);
-
-  if (bg) assets.bgImg = bg;
-  if (shelf) assets.shelfImg = shelf;
-
-  [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([key, img]) => {
-    if (!img || !img.naturalWidth) return;
-    const cols = 3, rows = 2;
-    const cw = Math.floor(img.naturalWidth / cols);
-    const ch = Math.floor(img.naturalHeight / rows);
-    const slices = [];
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const cv = document.createElement("canvas");
-        cv.width = cw;
-        cv.height = ch;
-        cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
-        removeSpriteBackground(cv);
-        slices.push(cv);
-      }
-    }
-    assets.sprites[key] = slices;
-  });
-
-  renderStartShelfTiles();
-  renderNextSpecimenTarget();
-  renderPracownia();
-  if (state.activeTab === "kolekcja") renderCollectionShelves();
-}
-
 /* ===================================================================
    5. GLOBALNY PASEK KLUCZA API I NAWIGACJA
    =================================================================== */
