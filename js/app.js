@@ -1,7 +1,7 @@
 "use strict";
 
 /* ===================================================================
-   1. KONFIGURACJA ZASOBÓW, IKON SVG, PALET I BIBLIOTEKI STARTOWEJ
+1. KONFIGURACJA ZASOBÓW, IKON SVG, PALET I BIBLIOTEKI STARTOWEJ
    =================================================================== */
 const STORAGE_KEY_V2 = "didici_alchemist_state_v2";
 const STORAGE_KEY_V1 = "didici_alchemist_state_v1";
@@ -159,7 +159,7 @@ const EXAMPLE_LECTURE_TEXT = [
 ].join("\n\n");
 
 /* ===================================================================
-   2. STAN, EFEKTY PRACOWNI, PERSYSTENCJA I AUDIO
+2. STAN, EFEKTY PRACOWNI, PERSYSTENCJA I AUDIO
    =================================================================== */
 const assets = {
   bgImg: null,
@@ -398,7 +398,7 @@ function playSound(name) {
 }
 
 /* ===================================================================
-   3. POMOCNIKI DANYCH, BEZPIECZNE FORMATOWANIE, TOASTY, DIALOGI I FX
+3. POMOCNIKI DANYCH, BEZPIECZNE FORMATOWANIE, TOASTY, DIALOGI I FX
    =================================================================== */
 function escapeHtml(str) {
   return String(str ?? "")
@@ -689,7 +689,7 @@ async function safeCopyToClipboard(text) {
 }
 
 /* ===================================================================
-   4. SPRITY, PALETA MINERAŁÓW, USUWANIE RÓŻOWEGO TŁA I CANVAS 16:9
+4. SPRITY, PALETA MINERAŁÓW, USUWANIE RÓŻOWEGO TŁA I CANVAS 16:9
    =================================================================== */
 function drawProceduralSpecimen(ctx, sp, size, frame) {
   const p = size / 16;
@@ -975,7 +975,6 @@ function startCollectionAnimator() {
 /**
  * Usuwa jednolite tło (np. różowe/magenta z plików JPEG) ze sprite'ów,
  * zachowując fioletowe i purpurowe elementy (np. kryształy w gem.jpeg).
- * Wklej tę funkcję do js/app.js w miejsce istniejącej funkcji removeSpriteBackground.
  */
 function removeSpriteBackground(canvas) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -1085,8 +1084,57 @@ function removeSpriteBackground(canvas) {
   ctx.putImageData(imgData, 0, 0);
   return canvas;
 }
+
+/**
+ * Ładuje zewnętrzne zasoby graficzne (tło pracowni, półkę oraz arkusze sprite'ów 3x2)
+ * i wycina z nich tło za pomocą removeSpriteBackground.
+ */
+async function initExternalAssets() {
+  const loadFile = (key) => new Promise((res) => {
+    const url = getAssetUrl(key);
+    if (!url) return res(null);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => res(img);
+    img.onerror = () => res(null);
+    img.src = url;
+  });
+
+  const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
+    loadFile("background"), loadFile("shelf"), loadFile("plant"),
+    loadFile("gem"), loadFile("butterfly"), loadFile("shroom")
+  ]);
+
+  if (bg) assets.bgImg = bg;
+  if (shelf) assets.shelfImg = shelf;
+
+  [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([key, img]) => {
+    if (!img || !img.naturalWidth) return;
+    const cols = 3, rows = 2;
+    const cw = Math.floor(img.naturalWidth / cols);
+    const ch = Math.floor(img.naturalHeight / rows);
+    const slices = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const cv = document.createElement("canvas");
+        cv.width = cw;
+        cv.height = ch;
+        cv.getContext("2d").drawImage(img, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
+        removeSpriteBackground(cv);
+        slices.push(cv);
+      }
+    }
+    assets.sprites[key] = slices;
+  });
+
+  renderStartShelfTiles();
+  renderNextSpecimenTarget();
+  renderPracownia();
+  if (state.activeTab === "kolekcja") renderCollectionShelves();
+}
+
 /* ===================================================================
-   5. GLOBALNY PASEK KLUCZA API I NAWIGACJA
+5. GLOBALNY PASEK KLUCZA API I NAWIGACJA
    =================================================================== */
 function updateApiKeyUI() {
   const hasKey = Boolean(String(state.geminiApiKey || "").trim());
@@ -1141,7 +1189,7 @@ function switchTab(tabName) {
 }
 
 /* ===================================================================
-   6. PRACOWNIA: START, CEL POLOWANIA, NAUKA / FISZKI, QUIZ I UNBOXING
+6. PRACOWNIA: START, CEL POLOWANIA, NAUKA / FISZKI, QUIZ I UNBOXING
    =================================================================== */
 function syncCompactWorkshopMobile(studioState) {
   const panel = document.getElementById("workshopCanvasPanel");
@@ -1653,7 +1701,7 @@ function placeRewardOnShelf(goToCollection) {
 }
 
 /* ===================================================================
-   7. KOLEKCJA I BIBLIOTEKA (HOVER, TOOLTIPY, EDYCJA/USUWANIE PÓŁEK)
+7. KOLEKCJA I BIBLIOTEKA (HOVER, TOOLTIPY, EDYCJA/USUWANIE PÓŁEK)
    =================================================================== */
 function renderCollectionShelves() {
   const grid = document.getElementById("collectionShelvesGrid");
@@ -1787,7 +1835,7 @@ function renderLibraryShelves() {
 }
 
 /* ===================================================================
-   8. MODAL: DODAWANIE KSIĘGI (INGESTION + ODSZUMIANIE + CHUNKING)
+8. MODAL: DODAWANIE KSIĘGI (INGESTION + ODSZUMIANIE + CHUNKING)
    =================================================================== */
 function openAddBookModal(defaultShelfId = null) {
   const sel = document.getElementById("bookShelfSelect");
@@ -1945,7 +1993,7 @@ async function saveNewBookFromModal() {
 }
 
 /* ===================================================================
-   9. MODAL: GENERATOR TESTÓW I ZAPISANE TESTY
+9. MODAL: GENERATOR TESTÓW I ZAPISANE TESTY
    =================================================================== */
 function openQuizConfigModal(sourceType, sourceId) {
   let sourceTitle = "Notatki";
@@ -2089,7 +2137,7 @@ async function handleGenerateQuizSubmit() {
 }
 
 /* ===================================================================
-   10. PODGLĄD KSIĘGI I ZŁOTE NOTATKI (BADGE, KOPIOWANIE, USUWANIE)
+10. PODGLĄD KSIĘGI I ZŁOTE NOTATKI (BADGE, KOPIOWANIE, USUWANIE)
    =================================================================== */
 function openBookPreviewModal(bookId) {
   const found = findBookById(bookId);
@@ -2192,7 +2240,7 @@ function renderNotesView() {
 }
 
 /* ===================================================================
-   11. PODPIĘCIE ZDARZEŃ, SKRÓTY KLAWISZOWE I START APLIKACJI
+11. PODPIĘCIE ZDARZEŃ, SKRÓTY KLAWISZOWE I START APLIKACJI
    =================================================================== */
 function bindAllEvents() {
   // Nawigacja główna
