@@ -148,7 +148,171 @@ const PRELOADED_LIBRARY = [
     ]
   }
 ];
+const MATERIALS_MANIFEST_URL = `${ASSET_BASE_URL}materials/manifest.json`;
+let remoteLibraryShelves = [];
+let remotePreloadedQuizzes = [];
 
+function slugifyShelfId(name) {
+  const clean = String(name || "ogolna")
+    .toLowerCase()
+    .replace(/ł/g, "l")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `shelf-${clean || "ogolna"}`;
+}
+
+function normalizeRemoteQuiz(rawQuiz, bookId, bookTitle, qIdx) {
+  const letters = ["A", "B", "C", "D"];
+  const rawQuestions = Array.isArray(rawQuiz?.questions) ? rawQuiz.questions : [];
+
+  const questions = rawQuestions
+    .map((q, i) => {
+      if (!q || !q.question || !q.options) return null;
+
+      let optionTexts = [];
+      if (Array.isArray(q.options)) {
+        optionTexts = q.options.slice(0, 4).map((t) => String(t ?? "").trim());
+      } else if (typeof q.options === "object") {
+        optionTexts = letters.map((L) => String(q.options[L] ?? q.options[L.toLowerCase()] ?? "").trim());
+      }
+      if (optionTexts.length !== 4 || optionTexts.some((t) => !t)) return null;
+
+      let correctIndex = -1;
+      if (Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < 4) {
+        correctIndex = q.correctIndex;
+      } else if (typeof q.correct === "number" && q.correct >= 0 && q.correct < 4) {
+        correctIndex = q.correct;
+      } else if (typeof q.correct === "string") {
+        correctIndex = letters.indexOf(q.correct.trim().toUpperCase());
+      }
+      if (correctIndex < 0) return null;
+
+      const shouldShuffle = Boolean(rawQuiz.shuffle || q.shuffle);
+      const mcqOptions = shouldShuffle && window.Didici?.PdfAI?.shuffleOptionsWithAnswer
+        ? window.Didici.PdfAI.shuffleOptionsWithAnswer(optionTexts, correctIndex)
+        : optionTexts.map((text, idx) => ({ text, correct: idx === correctIndex }));
+
+      if (!mcqOptions) return null;
+      const correctText = mcqOptions.find((o) => o.correct)?.text || optionTexts[correctIndex];
+
+      return {
+        id: `ghq-${bookId}-${qIdx}-${i}`,
+        question: String(q.question).trim(),
+        mcqOptions,
+        answer: correctText,
+        explanation: String(q.explanation || "").trim()
+      };
+    })
+    .filter(Boolean);
+
+  if (!questions.length) return null;
+
+  return {
+    id: rawQuiz.id || `gh-quiz-${bookId}-${qIdx}`,
+    title: String(rawQuiz.title || "").trim(),
+    sourceType: "book",
+    sourceId: bookId,
+    sourceTitle: bookTitle,
+    createdAt: String(rawQuiz.createdAt || "Gotowy test (GitHub)"),
+    isPreloaded: true,
+    settings: {
+      count: questions.length,
+      style: String(rawQuiz.style || "zrozumienie"),
+      includeDates: Boolean(rawQuiz.includeDates),
+      includeNames: Boolean(rawQuiz.includeNames)
+    },
+    questions
+  };
+}
+
+async function initExternalMaterials() {
+  try {
+    const bust = `t=${Math.floor(Date.now() / 60000)}`;
+    const manifestRes = await fetch(`${MATERIALS_MANIFEST_URL}?${bust}`);
+    if (!manifestRes.ok) return; // brak manifest.json -> zostaje lokalny PRELOADED_LIBRARY
+    const manifest = await manifestRes.json();
+    const files = Array.isArray(manifest?.files) ? manifest.files : [];
+    if (!files.length) return;
+
+    const results = await Promise.allSettled(
+      files.map(async (file) => {
+        const cleanPath = String(file).replace(/^\/+/, "");
+        const res = await fetch(`${ASSET_BASE_URL}materials/${cleanPath}?${bust}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${cleanPath}`);
+        return res.json();
+      })
+    );
+
+    const shelfMap = new Map();
+    const loadedQuizzes = [];
+
+    results.forEach((res, idx) => {
+      if (res.status !== "fulfilled" || !res.value) {
+        console.warn("[Didici] Pominięto materiał z GitHuba:", files[idx], res.reason);
+        return;
+      }
+      const data = res.value;
+      const rawChunks = Array.isArray(data.chunks) ? data.chunks : [];
+      if (!data.title || !rawChunks.length) return;
+
+      const shelfName = String(data.shelf || "Materiały startowe").trim();
+      const shelfId = String(data.shelfId || slugifyShelfId(shelfName));
+      const bookId = String(data.id || `gh-book-${idx}-${slugifyShelfId(data.title)}`);
+
+      const chunks = rawChunks
+        .filter((c) => c && (c.title || c.content))
+        .map((c, ci) => ({
+          id: String(c.id || `${bookId}-c${ci + 1}`),
+          module: String(c.module || `Moduł ${Math.floor(ci / 5) + 1}`),
+          title: String(c.title || `Zagadnienie ${ci + 1}`).trim(),
+          content: String(c.content || "").trim(),
+          mastered: false
+        }));
+
+      if (!chunks.length) return;
+
+      if (!shelfMap.has(shelfId)) {
+        shelfMap.set(shelfId, { id: shelfId, name: shelfName, isPreloaded: true, books: [] });
+      }
+      shelfMap.get(shelfId).books.push({
+        id: bookId,
+        title: String(data.title).trim(),
+        format: String(data.format || "JSON").toUpperCase(),
+        isPreloaded: true,
+        lastCleaningReport: null,
+        chunks
+      });
+
+      const rawQuizzes = Array.isArray(data.quizzes) ? data.quizzes : [];
+      rawQuizzes.forEach((rq, qi) => {
+        const normalized = normalizeRemoteQuiz(rq, bookId, String(data.title).trim(), qi);
+        if (normalized) loadedQuizzes.push(normalized);
+      });
+    });
+
+    const shelves = Array.from(shelfMap.values());
+    if (!shelves.length) return;
+
+    remoteLibraryShelves = shelves;
+    remotePreloadedQuizzes = loadedQuizzes;
+
+    ensureActiveBookValid();
+    updateHeaderCountersAndTabs();
+    if (state.activeTab === "pracownia" && state.session.view === "start") {
+      renderStartDeckSelect();
+    }
+    if (state.activeTab === "biblioteka") {
+      renderLibraryShelves();
+    }
+    if (state.activeTab === "notatki") {
+      renderNotesView();
+    }
+  } catch (err) {
+    console.warn("[Didici] Nie udało się pobrać materiałów z GitHuba — użyto zestawu lokalnego:", err);
+  }
+}
 const EXAMPLE_LECTURE_TEXT = [
   "Uwaga organizacyjna: kolokwium odbędzie się w przyszły wtorek, wymagane jest 60% punktów.",
   "Pamięć sensoryczna przechowuje obraz bodźca przez ułamek sekundy do kilku sekund.",
@@ -442,13 +606,16 @@ function formatRichContent(rawText) {
 }
 
 function getAllShelves() {
-  const merged = PRELOADED_LIBRARY.map((sh) => ({
+  const baseShelves = remoteLibraryShelves.length ? remoteLibraryShelves : PRELOADED_LIBRARY;
+  const merged = baseShelves.map((sh) => ({
     ...sh,
-    books: sh.books.map((b) => {
+    isPreloaded: true,
+    books: (sh.books || []).map((b) => {
       const ov = state.preloadedOverrides[b.id] || {};
       const chunks = normalizeBookChunks({ ...b, ...ov });
       return {
         ...b,
+        isPreloaded: true,
         title: ov.title || b.title,
         chunks,
         lastCleaningReport: ov.lastCleaningReport || b.lastCleaningReport || null
@@ -492,7 +659,13 @@ function ensureActiveBookValid() {
 }
 
 function getQuizzesForSource(sourceType, sourceId) {
-  return (state.savedQuizzes || []).filter((q) => q.sourceType === sourceType && q.sourceId === sourceId);
+  const remote = remotePreloadedQuizzes.filter(
+    (q) => q.sourceType === sourceType && q.sourceId === sourceId
+  );
+  const local = (state.savedQuizzes || []).filter(
+    (q) => q.sourceType === sourceType && q.sourceId === sourceId
+  );
+  return [...remote, ...local];
 }
 
 function getBookCleanSourceText(book) {
@@ -1958,7 +2131,7 @@ async function saveNewBookFromModal() {
     const shelfId = document.getElementById("bookShelfSelect").value;
     let targetShelf = state.userShelves.find((s) => s.id === shelfId);
     if (!targetShelf) {
-      const preloadedMatch = PRELOADED_LIBRARY.find((s) => s.id === shelfId);
+     const preloadedMatch = getAllShelves().find((s) => s.id === shelfId && s.isPreloaded);
       targetShelf = {
         id: `user-${shelfId}`,
         name: preloadedMatch ? `${preloadedMatch.name} (moje)` : "Moje księgi",
@@ -1993,7 +2166,7 @@ async function saveNewBookFromModal() {
 }
 
 /* ===================================================================
-9. MODAL: GENERATOR TESTÓW I ZAPISANE TESTY
+   9. MODAL: GENERATOR TESTÓW I ZAPISANE TESTY
    =================================================================== */
 function openQuizConfigModal(sourceType, sourceId) {
   let sourceTitle = "Notatki";
@@ -2039,34 +2212,43 @@ function renderSavedQuizzesList() {
     item.className = "rounded-xl border border-[#61422b] bg-[#1a110c] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5";
     const metaDates = quiz.settings?.includeDates ? "Tak" : "Nie";
     const metaNames = quiz.settings?.includeNames ? "Tak" : "Nie";
+    const heading = quiz.title
+      ? `${escapeHtml(quiz.title)} (${quiz.questions.length} pyt.)`
+      : `${quiz.questions.length} pytań A–D`;
+    const ghBadge = quiz.isPreloaded
+      ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-[#2e4e34] border border-[#629b6a] text-[10px] font-semibold text-[#e6f7e8]">GitHub</span>`
+      : "";
     item.innerHTML = `
       <div class="space-y-0.5">
-        <p class="text-sm font-semibold text-[#f5d68a]">${quiz.questions.length} pytań A–D <span class="text-[11px] font-normal text-[#cbb48c]">• ${escapeHtml(quiz.createdAt)}</span></p>
+        <p class="text-sm font-semibold text-[#f5d68a]">${heading}${ghBadge} <span class="text-[11px] font-normal text-[#cbb48c]">• ${escapeHtml(quiz.createdAt)}</span></p>
         <p class="text-[11px] text-[#cbb48c]">Styl: ${escapeHtml(quiz.settings?.style || "zrozumienie")} • Daty: ${metaDates} • Nazwiska: ${metaNames}</p>
       </div>
       <div class="flex flex-wrap gap-1.5">
         <button type="button" data-run class="alch-btn alch-btn-gold !min-h-[32px] !px-3 text-xs">Rozwiąż</button>
         <button type="button" data-txt class="alch-btn alch-btn-wood !min-h-[32px] !px-2.5 text-xs inline-flex items-center gap-1">${UI_ICONS.download}<span>.txt</span></button>
-        <button type="button" data-del class="alch-btn alch-btn-danger !min-h-[32px] !px-2.5 text-xs inline-flex items-center justify-center" title="Usuń test" aria-label="Usuń test">${UI_ICONS.trash}</button>
+        ${quiz.isPreloaded ? "" : `<button type="button" data-del class="alch-btn alch-btn-danger !min-h-[32px] !px-2.5 text-xs inline-flex items-center justify-center" title="Usuń test" aria-label="Usuń test">${UI_ICONS.trash}</button>`}
       </div>`;
 
     item.querySelector("[data-run]").addEventListener("click", () => launchSavedQuizSession(quiz));
     item.querySelector("[data-txt]").addEventListener("click", () => exportQuizToTxt(quiz));
-    item.querySelector("[data-del]").addEventListener("click", async () => {
-      const ok = await openDialogModal({
-        title: "Usuń zapisany test",
-        message: "Czy na pewno chcesz usunąć ten wygenerowany test?",
-        confirmLabel: "Usuń",
-        danger: true
+    const delBtn = item.querySelector("[data-del]");
+    if (delBtn) {
+      delBtn.addEventListener("click", async () => {
+        const ok = await openDialogModal({
+          title: "Usuń zapisany test",
+          message: "Czy na pewno chcesz usunąć ten wygenerowany test?",
+          confirmLabel: "Usuń",
+          danger: true
+        });
+        if (!ok) return;
+        state.savedQuizzes = state.savedQuizzes.filter((q) => q.id !== quiz.id);
+        saveStateToStorage();
+        renderSavedQuizzesList();
+        renderLibraryShelves();
+        renderNotesView();
+        showToast("Usunięto zapisany test.", "info");
       });
-      if (!ok) return;
-      state.savedQuizzes = state.savedQuizzes.filter((q) => q.id !== quiz.id);
-      saveStateToStorage();
-      renderSavedQuizzesList();
-      renderLibraryShelves();
-      renderNotesView();
-      showToast("Usunięto zapisany test.", "info");
-    });
+    }
 
     container.appendChild(item);
   });
@@ -2135,7 +2317,6 @@ async function handleGenerateQuizSubmit() {
     btn.textContent = prevLabel;
   }
 }
-
 /* ===================================================================
 10. PODGLĄD KSIĘGI I ZŁOTE NOTATKI (BADGE, KOPIOWANIE, USUWANIE)
    =================================================================== */
@@ -2745,4 +2926,5 @@ window.onload = function () {
   startWorkshopLoop();
   startCollectionAnimator();
   initExternalAssets();
+   initExternalMaterials();
 };
