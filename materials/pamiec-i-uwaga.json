@@ -1,0 +1,59 @@
+{
+  "id": "gh-pamiec-uwaga",
+  "shelf": "Psychologia poznawcza",
+  "title": "Zestaw startowy: Pamięć i uwaga",
+  "chunks": [
+    {
+      "id": "mem-1",
+      "title": "Model wielomagazynowy pamięci",
+      "content": "Model pamięci wielomagazynowej (Atkinson i Shiffrin, 1968) dzieli pamięć na:\n• pamięć sensoryczną\n• pamięć krótkotrwałą\n• pamięć długotrwałą"
+    },
+    {
+      "id": "mem-2",
+      "title": "Pojemność pamięci krótkotrwałej",
+      "content": "George Miller (1956) wykazał, że pojemność pamięci krótkotrwałej wynosi przeciętnie około 7 ± 2 elementów."
+    },
+    {
+      "id": "mem-3",
+      "title": "Krzywa zapominania",
+      "content": "Hermann Ebbinghaus (1885) opisał krzywą zapominania — największa utrata informacji zachodzi krótko po nauce."
+    },
+    {
+      "id": "mem-4",
+      "title": "Efekt testowania",
+      "content": "Aktywne odtwarzanie wiedzy wzmacnia ślady pamięciowe skuteczniej niż bierne czytanie."
+    }
+  ],
+  "quizzes": [
+    {
+      "id": "gh-quiz-pamiec-1",
+      "title": "Szybki test sprawdzający",
+      "style": "zrozumienie",
+      "shuffle": false,
+      "questions": [
+        {
+          "question": "Która strategia najsilniej utrwala materiał w pamięci długotrwałej?",
+          "options": {
+            "A": "Wielokrotne podkreślanie całego tekstu markerem",
+            "B": "Aktywne odtwarzanie informacji bez patrzenia do notatek",
+            "C": "Jednorazowe przeczytanie rozdziału przed snem",
+            "D": "Przepisywanie definicji bez ich wyjaśniania"
+          },
+          "correct": "B",
+          "explanation": "Efekt testowania pokazuje, że samodzielne przywoływanie wiedzy z pamięci silniej wzmacnia ślady pamięciowe niż bierna powtórka."
+        },
+        {
+          "question": "Co opisuje krzywa zapominania Ebbinghausa?",
+          "options": {
+            "A": "Największy spadek zapamiętanych treści następuje tuż po nauce",
+            "B": "Tempo zapominania jest zawsze identyczne przez cały miesiąc",
+            "C": "Zapominanie zaczyna się dopiero po 7 dniach od nauki",
+            "D": "Pamięć sensoryczna przechowuje dane przez kilka godzin"
+          },
+          "correct": "A",
+          "explanation": "Krzywa zapominania ma najbardziej stromy spadek w pierwszych godzinach po zakończeniu nauki."
+        }
+      ]
+    }
+  ]
+}
