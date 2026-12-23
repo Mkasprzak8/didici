@@ -1,5 +1,10 @@
 {
-  "files": [
+  "materials": [
+    "instrukcja-didici.md",
     "pamiec-i-uwaga.json"
+  ],
+  "quizzes": [
+    "instrukcja-didici.json",
+    "instrukcja-didici-2.txt"
   ]
 }
