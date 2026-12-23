@@ -152,15 +152,202 @@ const MATERIALS_MANIFEST_URL = `${ASSET_BASE_URL}materials/manifest.json`;
 let remoteLibraryShelves = [];
 let remotePreloadedQuizzes = [];
 
-function slugifyShelfId(name) {
-  const clean = String(name || "ogolna")
+function normalizeMatchKey(text) {
+  return String(text || "")
     .toLowerCase()
     .replace(/ł/g, "l")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `shelf-${clean || "ogolna"}`;
+}
+
+function slugifyShelfId(name) {
+  return `shelf-${normalizeMatchKey(name) || "ogolna"}`;
+}
+
+function getBaseFileName(filePath) {
+  const fileName = String(filePath || "").split("/").pop() || "";
+  return fileName.replace(/\.(json|md|markdown|txt)$/i, "");
+}
+
+function parseStudyMaterialText(rawText, filePath) {
+  let text = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  const baseName = getBaseFileName(filePath);
+  const meta = {
+    id: "",
+    shelf: "",
+    shelfId: "",
+    title: "",
+    format: filePath.toLowerCase().endsWith(".md") ? "MD" : "TXT"
+  };
+
+  // 1. Opcjonalny nagłówek YAML (--- ... ---)
+  const fmMatch = text.match(/^---\s*\n([\s\S]*?)\n---\s*(?:\n|$)/);
+  if (fmMatch) {
+    fmMatch[1].split("\n").forEach((line) => {
+      const m = line.match(/^\s*([a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ_-]+)\s*:\s*(.+?)\s*$/);
+      if (!m) return;
+      const key = m[1].toLowerCase();
+      const val = m[2].replace(/^["']|["']$/g, "").trim();
+      if (key === "id") meta.id = val;
+      else if (key === "shelf" || key === "polka" || key === "półka") meta.shelf = val;
+      else if (key === "shelfid") meta.shelfId = val;
+      else if (key === "title" || key === "tytul" || key === "tytuł") meta.title = val;
+    });
+    text = text.slice(fmMatch[0].length).trim();
+  }
+
+  // 2. Opcjonalny tytuł H1 (# Tytuł) oraz linia "Półka: ..." przed pierwszą kartą
+  const lines = text.split("\n");
+  const bodyLines = [];
+  let seenChunkHeader = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (!seenChunkHeader && /^#\s+/.test(t) && !/^##/.test(t)) {
+      if (!meta.title) meta.title = t.replace(/^#\s+/, "").trim();
+      continue;
+    }
+    if (!seenChunkHeader && /^(?:półka|polka|shelf)\s*:/i.test(t)) {
+      if (!meta.shelf) meta.shelf = t.replace(/^(?:półka|polka|shelf)\s*:/i, "").trim();
+      continue;
+    }
+    if (/^##\s+/.test(t)) seenChunkHeader = true;
+    bodyLines.push(line);
+  }
+  const cleanBody = bodyLines.join("\n").trim();
+
+  // 3. Podział na karty (Tytuł + Treść z listami)
+  const chunks = [];
+  if (/^##\s+/m.test(cleanBody)) {
+    const sections = cleanBody.split(/^##\s+/m).map((s) => s.trim()).filter(Boolean);
+    sections.forEach((sec, idx) => {
+      const nlIdx = sec.indexOf("\n");
+      if (nlIdx === -1) return;
+      const chunkTitle = sec.slice(0, nlIdx).trim().replace(/^[*_]+|[*_]+$/g, "");
+      const chunkContent = sec.slice(nlIdx + 1).trim();
+      if (chunkTitle && chunkContent) {
+        chunks.push({ id: `c-${idx + 1}`, title: chunkTitle, content: chunkContent });
+      }
+    });
+  } else {
+    // Fallback: bloki oddzielone pustą linią (1. linia = tytuł, reszta = treść z listami)
+    const blocks = cleanBody.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+    blocks.forEach((block, idx) => {
+      const bLines = block.split("\n");
+      if (bLines.length >= 2) {
+        const chunkTitle = bLines[0]
+          .trim()
+          .replace(/^\d+[.)]\s*/, "")
+          .replace(/^\*\*(.+?)\*\*$/, "$1")
+          .replace(/[:\-–—]+$/, "")
+          .trim();
+        const chunkContent = bLines.slice(1).join("\n").trim();
+        if (chunkTitle && chunkContent) {
+          chunks.push({ id: `c-${idx + 1}`, title: chunkTitle, content: chunkContent });
+        }
+      }
+    });
+  }
+
+  return {
+    id: meta.id || `gh-${normalizeMatchKey(baseName)}`,
+    shelf: meta.shelf || "Materiały startowe",
+    shelfId: meta.shelfId || "",
+    title: meta.title || baseName.replace(/[-_]+/g, " "),
+    format: meta.format,
+    chunks,
+    quizzes: []
+  };
+}
+
+function parseQuizText(rawText, filePath) {
+  const text = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  const baseName = getBaseFileName(filePath);
+  let title = "";
+  let style = "zrozumienie";
+  let book = "";
+  let shuffle = false;
+
+  const metaLines = [];
+  const restLines = [];
+  let inQuestions = false;
+
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (!inQuestions && /^(?:tytuł|tytul|title|styl|style|księga|ksiega|book|shuffle|tasuj)\s*:/i.test(t)) {
+      metaLines.push(t);
+    } else {
+      if (t) inQuestions = true;
+      restLines.push(line);
+    }
+  }
+
+  metaLines.forEach((line) => {
+    const idx = line.indexOf(":");
+    const key = line.slice(0, idx).trim().toLowerCase();
+    const val = line.slice(idx + 1).trim();
+    if (key === "tytuł" || key === "tytul" || key === "title") title = val;
+    else if (key === "styl" || key === "style") style = val;
+    else if (key === "księga" || key === "ksiega" || key === "book") book = val;
+    else if (key === "shuffle" || key === "tasuj") shuffle = /^(tak|true|1|yes)$/i.test(val);
+  });
+
+  const blocks = restLines.join("\n").trim().split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  const questions = [];
+
+  blocks.forEach((block) => {
+    const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 5) return;
+
+    const qLines = [];
+    const options = {};
+    let correct = "";
+    let explanation = "";
+
+    lines.forEach((line) => {
+      const optMatch = line.match(/^(\*?)\s*([A-D])[).:]\s+(.+)$/i);
+      if (optMatch) {
+        const letter = optMatch[2].toUpperCase();
+        let optText = optMatch[3].trim();
+        if (optMatch[1] === "*" || /\s*\[\s*x\s*\]$/i.test(optText) || /\s*\*$/.test(optText)) {
+          correct = letter;
+          optText = optText.replace(/\s*\[\s*x\s*\]$/i, "").replace(/\s*\*$/, "").trim();
+        }
+        options[letter] = optText;
+        return;
+      }
+
+      const ansMatch = line.match(/^(?:poprawna(?:\s+odpowiedź|\s+odpowiedz)?|odpowiedź|odpowiedz|odp|correct|answer)\s*:\s*([A-D])/i);
+      if (ansMatch) {
+        correct = ansMatch[1].toUpperCase();
+        return;
+      }
+
+      const expMatch = line.match(/^(?:wyjaśnienie|wyjasnienie|komentarz|explanation)\s*:\s*(.+)$/i);
+      if (expMatch) {
+        explanation = expMatch[1].trim();
+        return;
+      }
+
+      if (!Object.keys(options).length) {
+        qLines.push(line.replace(/^\d+[.)]\s*/, ""));
+      }
+    });
+
+    const question = qLines.join(" ").trim();
+    if (question && options.A && options.B && options.C && options.D && correct) {
+      questions.push({ question, options, correct, explanation });
+    }
+  });
+
+  return {
+    title: title || `Test: ${baseName.replace(/[-_]+/g, " ")}`,
+    style,
+    book,
+    shuffle,
+    questions
+  };
 }
 
 function normalizeRemoteQuiz(rawQuiz, bookId, bookTitle, qIdx) {
@@ -227,39 +414,88 @@ function normalizeRemoteQuiz(rawQuiz, bookId, bookTitle, qIdx) {
   };
 }
 
+function findMatchingBookForQuiz(rawQuiz, quizFilePath, booksIndex) {
+  if (!booksIndex.length) return null;
+
+  // 1. Jawne bookId
+  if (rawQuiz?.bookId) {
+    const byId = booksIndex.find((b) => b.id === String(rawQuiz.bookId).trim());
+    if (byId) return byId;
+  }
+
+  // 2. Jawna nazwa księgi w polu "book"
+  if (rawQuiz?.book) {
+    const targetKey = normalizeMatchKey(rawQuiz.book);
+    const byExplicit = booksIndex.find((b) => b._titleKey === targetKey || b._fileKey === targetKey);
+    if (byExplicit) return byExplicit;
+  }
+
+  // 3. Dokładna zgodność nazwy pliku quizu z nazwą pliku lub tytułem księgi
+  const quizKey = normalizeMatchKey(getBaseFileName(quizFilePath));
+  if (!quizKey) return null;
+
+  const exact = booksIndex.find((b) => b._fileKey === quizKey || b._titleKey === quizKey);
+  if (exact) return exact;
+
+  // 4. Wiele quizów o tej samej nazwie bazowej (np. instrukcja-didici-2.json, instrukcja-didici_egzamin.txt)
+  const byLongestKey = booksIndex.slice().sort((a, b) => b._fileKey.length - a._fileKey.length);
+  return byLongestKey.find(
+    (b) =>
+      (b._fileKey && quizKey.startsWith(`${b._fileKey}-`)) ||
+      (b._titleKey && quizKey.startsWith(`${b._titleKey}-`))
+  ) || null;
+}
+
 async function initExternalMaterials() {
   try {
     const bust = `t=${Math.floor(Date.now() / 60000)}`;
     const manifestRes = await fetch(`${MATERIALS_MANIFEST_URL}?${bust}`);
-    if (!manifestRes.ok) return; // brak manifest.json -> zostaje lokalny PRELOADED_LIBRARY
+    if (!manifestRes.ok) return;
     const manifest = await manifestRes.json();
-    const files = Array.isArray(manifest?.files) ? manifest.files : [];
-    if (!files.length) return;
 
-    const results = await Promise.allSettled(
-      files.map(async (file) => {
+    // Obsługa zarówno nowego pola "materials", jak i dotychczasowego "files"
+    const materialFiles = [
+      ...(Array.isArray(manifest?.materials) ? manifest.materials : []),
+      ...(Array.isArray(manifest?.files) ? manifest.files : [])
+    ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+
+    const quizFiles = Array.isArray(manifest?.quizzes) ? manifest.quizzes : [];
+    if (!materialFiles.length) return;
+
+    // 1. Pobieranie materiałów (JSON, MD, TXT)
+    const materialResults = await Promise.allSettled(
+      materialFiles.map(async (file) => {
         const cleanPath = String(file).replace(/^\/+/, "");
-        const res = await fetch(`${ASSET_BASE_URL}materials/${cleanPath}?${bust}`);
+        const url = cleanPath.includes("/")
+          ? `${ASSET_BASE_URL}${cleanPath}?${bust}`
+          : `${ASSET_BASE_URL}materials/${cleanPath}?${bust}`;
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}: ${cleanPath}`);
-        return res.json();
+        if (/\.json$/i.test(cleanPath)) {
+          return { file: cleanPath, data: await res.json() };
+        }
+        const rawText = await res.text();
+        return { file: cleanPath, data: parseStudyMaterialText(rawText, cleanPath) };
       })
     );
 
     const shelfMap = new Map();
+    const booksIndex = [];
     const loadedQuizzes = [];
 
-    results.forEach((res, idx) => {
-      if (res.status !== "fulfilled" || !res.value) {
-        console.warn("[Didici] Pominięto materiał z GitHuba:", files[idx], res.reason);
+    materialResults.forEach((res, idx) => {
+      if (res.status !== "fulfilled" || !res.value?.data) {
+        console.warn("[Didici] Pominięto materiał z GitHuba:", materialFiles[idx], res.reason);
         return;
       }
-      const data = res.value;
+      const { file, data } = res.value;
       const rawChunks = Array.isArray(data.chunks) ? data.chunks : [];
       if (!data.title || !rawChunks.length) return;
 
       const shelfName = String(data.shelf || "Materiały startowe").trim();
       const shelfId = String(data.shelfId || slugifyShelfId(shelfName));
-      const bookId = String(data.id || `gh-book-${idx}-${slugifyShelfId(data.title)}`);
+      const bookId = String(data.id || `gh-book-${idx}-${normalizeMatchKey(data.title)}`);
+      const bookTitle = String(data.title).trim();
 
       const chunks = rawChunks
         .filter((c) => c && (c.title || c.content))
@@ -276,24 +512,74 @@ async function initExternalMaterials() {
       if (!shelfMap.has(shelfId)) {
         shelfMap.set(shelfId, { id: shelfId, name: shelfName, isPreloaded: true, books: [] });
       }
-      shelfMap.get(shelfId).books.push({
+
+      const bookObj = {
         id: bookId,
-        title: String(data.title).trim(),
+        title: bookTitle,
         format: String(data.format || "JSON").toUpperCase(),
         isPreloaded: true,
         lastCleaningReport: null,
         chunks
+      };
+
+      shelfMap.get(shelfId).books.push(bookObj);
+      booksIndex.push({
+        id: bookId,
+        title: bookTitle,
+        _fileKey: normalizeMatchKey(getBaseFileName(file)),
+        _titleKey: normalizeMatchKey(bookTitle)
       });
 
-      const rawQuizzes = Array.isArray(data.quizzes) ? data.quizzes : [];
-      rawQuizzes.forEach((rq, qi) => {
-        const normalized = normalizeRemoteQuiz(rq, bookId, String(data.title).trim(), qi);
+      // Quizy osadzone bezpośrednio w pliku JSON księgi
+      const embeddedQuizzes = Array.isArray(data.quizzes) ? data.quizzes : [];
+      embeddedQuizzes.forEach((rq, qi) => {
+        const normalized = normalizeRemoteQuiz(rq, bookId, bookTitle, `emb-${qi}`);
         if (normalized) loadedQuizzes.push(normalized);
       });
     });
 
     const shelves = Array.from(shelfMap.values());
     if (!shelves.length) return;
+
+    // 2. Pobieranie i podpinanie osobnych plików quizów z folderu quizzes/
+    if (quizFiles.length) {
+      const quizResults = await Promise.allSettled(
+        quizFiles.map(async (file) => {
+          const cleanPath = String(file).replace(/^\/+/, "");
+          const url = cleanPath.includes("/")
+            ? `${ASSET_BASE_URL}${cleanPath}?${bust}`
+            : `${ASSET_BASE_URL}quizzes/${cleanPath}?${bust}`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}: ${cleanPath}`);
+          if (/\.json$/i.test(cleanPath)) {
+            return { file: cleanPath, parsed: await res.json() };
+          }
+          const rawText = await res.text();
+          return { file: cleanPath, parsed: parseQuizText(rawText, cleanPath) };
+        })
+      );
+
+      quizResults.forEach((res, idx) => {
+        if (res.status !== "fulfilled" || !res.value?.parsed) {
+          console.warn("[Didici] Pominięto quiz z GitHuba:", quizFiles[idx], res.reason);
+          return;
+        }
+        const { file, parsed } = res.value;
+        const quizList = Array.isArray(parsed)
+          ? parsed
+          : (Array.isArray(parsed.quizzes) ? parsed.quizzes : [parsed]);
+
+        quizList.forEach((rawQuiz, qi) => {
+          const targetBook = findMatchingBookForQuiz(rawQuiz, file, booksIndex);
+          if (!targetBook) {
+            console.warn("[Didici] Nie znaleziono księgi pasującej do quizu:", file);
+            return;
+          }
+          const normalized = normalizeRemoteQuiz(rawQuiz, targetBook.id, targetBook.title, `ext-${idx}-${qi}`);
+          if (normalized) loadedQuizzes.push(normalized);
+        });
+      });
+    }
 
     remoteLibraryShelves = shelves;
     remotePreloadedQuizzes = loadedQuizzes;
@@ -573,35 +859,93 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function formatInlineRichText(escapedLine) {
+  return escapedLine
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,!?:;]|$)/g, "$1<em>$2</em>");
+}
+
 function formatRichContent(rawText) {
   const safe = escapeHtml(String(rawText || "").replace(/\r\n/g, "\n").trim());
   if (!safe) return "";
 
-  // Rozbij inline punktory "•" na osobne wiersze, jeśli występują w środku bloku
-  const normalized = safe.replace(/\s*•\s+/g, "\n• ");
-  const lines = normalized.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // Rozbij inline punktory "•" na osobne wiersze, zachowując wcięcia istniejących linii
+  const normalized = safe.replace(/([^\n])\s+•\s+/g, "$1\n• ");
+  const rawLines = normalized.split("\n");
 
   const htmlParts = [];
-  let listItems = [];
+  let listType = null; // "ul" | "ol"
+  let listItems = [];  // { html, subItems: [{ type, html }] }
 
   const flushList = () => {
-    if (listItems.length) {
-      htmlParts.push(`<ul class="alch-rich-list">${listItems.join("")}</ul>`);
-      listItems = [];
-    }
+    if (!listItems.length) return;
+    const tag = listType === "ol" ? "ol" : "ul";
+    const cls = listType === "ol" ? "alch-rich-olist" : "alch-rich-list";
+    const inner = listItems.map((item) => {
+      if (!item.subItems.length) return `<li>${item.html}</li>`;
+      const subTag = item.subItems[0].type === "ol" ? "ol" : "ul";
+      const subCls = subTag === "ol" ? "alch-rich-subolist" : "alch-rich-sublist";
+      const subHtml = item.subItems.map((s) => `<li>${s.html}</li>`).join("");
+      return `<li>${item.html}<${subTag} class="${subCls}">${subHtml}</${subTag}></li>`;
+    }).join("");
+    htmlParts.push(`<${tag} class="${cls}">${inner}</${tag}>`);
+    listItems = [];
+    listType = null;
   };
 
-  for (const line of lines) {
-    if (/^(?:•|-)\s+/.test(line)) {
-      const itemText = line.replace(/^(?:•|-)\s+/, "").trim();
-      if (itemText) listItems.push(`<li>${itemText}</li>`);
-    } else {
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
       flushList();
-      htmlParts.push(`<p>${line}</p>`);
+      continue;
     }
-  }
-  flushList();
 
+    // Podpunkt (wcięty min. 2 spacjami lub tabulatorem)
+    const subBullet = rawLine.match(/^(?: {2,}|\t+)(?:•|-|\*|–)\s+(.+)$/);
+    const subOrdered = rawLine.match(/^(?: {2,}|\t+)(\d+)[.)]\s+(.+)$/);
+    if ((subBullet || subOrdered) && listItems.length > 0) {
+      const subText = (subBullet ? subBullet[1] : subOrdered[2]).trim();
+      if (subText) {
+        listItems[listItems.length - 1].subItems.push({
+          type: subOrdered ? "ol" : "ul",
+          html: formatInlineRichText(subText)
+        });
+      }
+      continue;
+    }
+
+    // Punkt listy wypunktowanej
+    const bulletMatch = trimmed.match(/^(?:•|-|\*|–)\s+(.+)$/);
+    if (bulletMatch) {
+      if (listType && listType !== "ul") flushList();
+      listType = "ul";
+      listItems.push({ html: formatInlineRichText(bulletMatch[1].trim()), subItems: [] });
+      continue;
+    }
+
+    // Punkt listy numerowanej
+    const orderedMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
+    if (orderedMatch) {
+      if (listType && listType !== "ol") flushList();
+      listType = "ol";
+      listItems.push({ html: formatInlineRichText(orderedMatch[2].trim()), subItems: [] });
+      continue;
+    }
+
+    // Podnagłówek wewnątrz karty (### ...)
+    const subheadMatch = trimmed.match(/^#{3,4}\s+(.+)$/);
+    if (subheadMatch) {
+      flushList();
+      htmlParts.push(`<p class="alch-rich-subhead">${formatInlineRichText(subheadMatch[1].trim())}</p>`);
+      continue;
+    }
+
+    // Zwykły akapit
+    flushList();
+    htmlParts.push(`<p>${formatInlineRichText(trimmed)}</p>`);
+  }
+
+  flushList();
   return `<div class="alch-rich-body">${htmlParts.join("")}</div>`;
 }
 
