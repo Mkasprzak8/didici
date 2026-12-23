@@ -618,7 +618,44 @@ body {
 .alch-panel .alch-rich-list li::marker {
   color: #e3b557;
 }
+.alch-rich-olist {
+  margin: 0.35rem 0 0.65rem 0;
+  padding-left: 1.4rem;
+  list-style-type: decimal;
+}
 
+.alch-rich-olist li {
+  margin-bottom: 0.35rem;
+  line-height: 1.55;
+}
+
+.alch-rich-olist li::marker {
+  color: #9e6b27;
+  font-weight: 600;
+}
+
+.alch-rich-sublist {
+  margin: 0.25rem 0 0.35rem 0;
+  padding-left: 1.2rem;
+  list-style-type: circle;
+}
+
+.alch-rich-subolist {
+  margin: 0.25rem 0 0.35rem 0;
+  padding-left: 1.25rem;
+  list-style-type: lower-alpha;
+}
+
+.alch-rich-subhead {
+  font-weight: 700;
+  color: #4a2f18;
+  margin-top: 0.5rem;
+}
+
+.alch-rich-body strong {
+  color: #2b1808;
+  font-weight: 700;
+}
 /* =====================================================================
    FAZA 1: KONTRAST IKON OKAZÓW (#startShelfTiles)
    ===================================================================== */
