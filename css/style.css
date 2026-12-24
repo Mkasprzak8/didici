@@ -920,3 +920,252 @@ body {
   border-color: #ef4444;
   background: rgba(127, 29, 29, 0.35);
 }
+/* =====================================================================
+   PRACOWNIA — UKŁAD DWUKOLUMNOWY (SIDE-BY-SIDE) I SPÓJNY GÓRNY PASEK
+   ===================================================================== */
+
+/* 1. Górny pasek: lewo (definicja) | środek (zakładki) | prawo (API + dźwięk) */
+.didici-header-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0.55rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+}
+
+.didici-header-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.didici-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+@media (min-width: 960px) {
+  .didici-header-inner {
+    flex-wrap: nowrap;
+  }
+  .didici-header-tabs {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+}
+
+/* 2. Dwukolumnowa siatka główna Pracowni (desktop >= 960px) */
+#viewPracownia.pracownia-grid:not(.hidden) {
+  display: grid;
+  grid-template-columns: minmax(340px, 1.05fr) minmax(380px, 1fr);
+  gap: 24px;
+  align-items: start;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.pracownia-left-col,
+.pracownia-right-col {
+  min-width: 0; /* zapobiega rozpychaniu grida w wąskim iframe Google Sites */
+}
+
+/* 3. Lewa kolumna: Żywa Pracownia + pasek statusu + dock fiolek */
+.pracownia-left-col {
+  position: sticky;
+  top: 4.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.workshop-scene-card {
+  border-radius: 16px;
+  border: 1.5px solid rgba(216, 169, 76, 0.52);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.48),
+    inset 0 0 0 1px rgba(245, 214, 138, 0.14);
+  background: #17100c;
+}
+
+.workshop-scene-frame {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: #17100c;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+#workshopCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+/* Kompaktowy pasek statusu w stylu ciemnej tabliczki/pigułki */
+.workshop-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, rgba(38, 24, 16, 0.95) 0%, rgba(22, 14, 9, 0.97) 100%);
+  border: 1px solid rgba(154, 112, 62, 0.58);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(245, 214, 138, 0.12);
+  font-size: 12px;
+  line-height: 1.2;
+  color: #f4ead5;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.workshop-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.workshop-status-shelf {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f5d68a;
+}
+
+.workshop-status-sep {
+  color: rgba(217, 193, 146, 0.42);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+/* Dedykowany kontener pod szklane rurki postępu (ukryty dopóki pusty) */
+.alchemy-vials-dock {
+  width: 100%;
+  min-height: 0;
+}
+
+.alchemy-vials-dock:empty {
+  display: none;
+}
+
+/* 4. Prawa kolumna: zwarta karta Start pod 1366x768 i 1440x900 */
+.pracownia-start-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 16px;
+}
+
+.pracownia-start-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pracownia-start-header h1 {
+  margin: 0;
+  line-height: 1.15;
+}
+
+.pracownia-start-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pracownia-step-label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #d9c192;
+}
+
+.pracownia-shelf-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#startShelfTiles > button {
+  padding: 8px 6px;
+  gap: 4px;
+}
+
+#startShelfTiles .shelf-tile-icon-wrap {
+  width: 50px;
+  height: 50px;
+}
+
+#startShelfTiles .shelf-tile-icon-wrap canvas {
+  width: 40px;
+  height: 40px;
+}
+
+.pracownia-target-box {
+  padding: 9px 12px;
+}
+
+.pracownia-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.pracownia-start-actions > button {
+  min-height: 40px;
+}
+
+/* 5. Responsywność (< 960px oraz wąskie okna iframe Google Sites) */
+@media (max-width: 959px) {
+  #viewPracownia.pracownia-grid:not(.hidden) {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .pracownia-left-col {
+    position: static;
+  }
+
+  .workshop-scene-frame {
+    aspect-ratio: auto;
+    height: clamp(180px, 28vw, 220px);
+  }
+
+  .workshop-status-bar {
+    justify-content: center;
+    gap: 10px;
+    padding: 7px 12px;
+  }
+
+  .pracownia-shelf-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .workshop-status-bar {
+    border-radius: 12px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    white-space: normal;
+  }
+
+  .pracownia-start-actions {
+    flex-direction: column;
+  }
+}
