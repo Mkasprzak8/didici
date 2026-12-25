@@ -926,7 +926,7 @@ body {
 
 /* 1. Górny pasek: lewo (definicja) | środek (zakładki) | prawo (API + dźwięk) */
 .didici-header-inner {
-  max-width: 1200px;
+  max-width: 1232px;
   margin: 0 auto;
   padding: 0.55rem 1rem;
   display: flex;
@@ -1132,9 +1132,21 @@ body {
 
 /* 5. Responsywność (< 960px oraz wąskie okna iframe Google Sites) */
 @media (max-width: 959px) {
-  #viewPracownia.pracownia-grid:not(.hidden) {
-    grid-template-columns: 1fr;
-    gap: 16px;
+  #workshopCanvasPanel.is-study-compact {
+    position: sticky;
+    top: 56px;
+    z-index: 30;
+    border-radius: 0.75rem;
+  }
+  #workshopCanvasPanel.is-study-compact #workshopCanvasFrame {
+    aspect-ratio: auto;
+    height: 116px;
+  }
+  #workshopCanvasPanel.is-study-compact #workshopCanvas {
+    object-fit: cover;
+    object-position: center 62%;
+  }
+}
   }
 
   .pracownia-left-col {
