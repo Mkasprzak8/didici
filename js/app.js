@@ -17,7 +17,23 @@ const ASSET_CONFIG = {
   plant: "plant.jpeg",
   gem: "gem.jpeg",
   butterfly: "butterfly.jpeg",
-  shroom: "shroom.jpeg"
+  shroom: "shroom.jpeg",
+  cauldron: "cauldron.png",
+  catSleep: "cat_sleep.png",
+  catSit: "cat_sit.png",
+  catStretch: "cat_stretch.png",
+  catLick: "cat_lick.png",
+  catStand: "cat_stand.png",
+  catAndCauldron: "cat_and_cauldron.png",
+  catCauldronBrew: "cat_cauldron_brew.gif"
+};
+
+const CAT_POSES = {
+  sleep: "cat_sleep.png",
+  sit: "cat_sit.png",
+  stretch: "cat_stretch.png",
+  lick: "cat_lick.png",
+  stand: "cat_stand.png"
 };
 
 /* Centralny słownik lekkich, spójnych ikon inline SVG (Faza 3) */
@@ -44,7 +60,7 @@ const MINERAL_PALETTE = {
 };
 
 function getAssetUrl(key) {
-  const file = ASSET_CONFIG[key] || "";
+  const file = ASSET_CONFIG[key] || key;
   if (!file) return "";
   if (file.startsWith("http")) return file;
   return encodeURI(ASSET_BASE_URL + file);
@@ -612,17 +628,22 @@ const EXAMPLE_LECTURE_TEXT = [
 2. STAN, EFEKTY PRACOWNI, PERSYSTENCJA I AUDIO
    =================================================================== */
 const assets = {
-  bgImg: null,
   shelfImg: null,
   sprites: { plant: [], gem: [], butterfly: [], shroom: [] }
 };
 
 const workshopEffects = {
-  flashAlpha: 0,
   smokeAlpha: 0,
-  flameTier: 0, // 0: bursztynowy, 1: błękitny (5+), 2: fioletowo-złoty (10+)
-  familiarBoostUntil: 0
+  flameTier: 0 // 0: bursztynowy, 1: błękitny (5+), 2: fioletowo-złoty (10+)
 };
+const workshopSpritePreloads = Object.create(null);
+let workshopBrewTimerId = null;
+let catMorphTimerId = null;
+let lastWorkshopSceneView = null;
+
+function randomInt(min, max) {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
 
 function createDefaultState() {
   return {
@@ -649,6 +670,9 @@ function createDefaultState() {
       chunks: [],
       readIndex: 0,
       readCompleted: [],
+      catSparkCounter: 0,
+      catSparkTarget: randomInt(2, 4),
+      catSummoned: true,
       flashcardContentRevealed: false,
       activeQuiz: null,
       quizQueue: [],
@@ -743,6 +767,9 @@ function syncFlameTierFromStreak(streak) {
   if (streak >= 10) workshopEffects.flameTier = 2;
   else if (streak >= 5) workshopEffects.flameTier = 1;
   else workshopEffects.flameTier = 0;
+  const frame = document.getElementById("workshopCanvasFrame");
+  frame?.classList.toggle("is-flame-cool", workshopEffects.flameTier === 1);
+  frame?.classList.toggle("is-flame-mystic", workshopEffects.flameTier === 2);
 }
 
 const AudioEngine = {
@@ -802,6 +829,10 @@ const AudioEngine = {
   },
   woodThud() { this.playTone(155, 0.16, "triangle", 0.14, 58); },
   feather() { this.playTone(784, 0.14, "sine", 0.05, 1046); },
+  catSpark() {
+    this.playTone(784, 0.34, "triangle", 0.045, 1046);
+    this.playTone(1174, 0.28, "sine", 0.018, 1318, 0.045);
+  },
   rewardChord() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.playTone(f, 0.65, "triangle", 0.06, f * 1.005, i * 0.085)); },
   stopAmbient() {
     try { this.ambientSource?.stop(); } catch (_) {}
@@ -1044,6 +1075,176 @@ function showToast(message, type = "info") {
 // Eksport toastu dla skryptu diagnostycznego w index.html (Faza 2)
 window.showDidiciToast = showToast;
 
+const ALCHEMIST_LOADING_STATUSES = [
+  "Chowaniec miesza w kociołku — warzymy Twoją miksturę wiedzy…",
+  "Destylujemy najważniejsze pojęcia z notatek…",
+  "Odsiewamy wykładowy szum i krystalizujemy pytania…",
+  "Esencja materiału dojrzewa nad alchemicznym płomieniem…"
+];
+
+const ALCHEMIST_LOADING_TIPS = [
+  "Najwięcej zapominamy w pierwszych godzinach po nauce — krótka powtórka tego samego dnia działa jak tarcza dla pamięci.",
+  "Aktywne przypominanie (fiszki i quizy) utrwala wiedzę znacznie skuteczniej niż wielokrotne bierne czytanie tekstu.",
+  "Błąd w quizie to nie porażka — natychmiastowa informacja zwrotna tworzy silniejszy ślad pamięciowy niż łatwe trafienie.",
+  "Mózg lepiej zapamiętuje 15 minut codziennej nauki niż jeden wielogodzinny maraton przed egzaminem.",
+  "Sen to część nauki: to właśnie w nocy mózg przenosi świeże informacje do pamięci długotrwałej.",
+  "Jeśli potrafisz wyjaśnić pojęcie jednym prostym zdaniem, naprawdę je rozumiesz (technika Feynmana).",
+  "Przeplatanie różnych zagadnień zamiast powtarzania w kółko jednego tematu uczy mózg szybszego dopasowywania wiedzy.",
+  "Krótka przerwa bez ekranu po sesji pomaga mózgowi uporządkować świeżo przyswojone informacje.",
+  "Zapisywanie trudnych fragmentów Złotym Piórem zmusza umysł do głębszego przetwarzania treści.",
+  "Podział materiału na krótkie karty zmniejsza obciążenie poznawcze i chroni przed szybkim zmęczeniem."
+];
+
+const AlchemistLoader = (() => {
+  let activeOperations = 0;
+  let statusTimerId = null;
+  let tipTimerId = null;
+  let tipFadeTimerId = null;
+  let hideTimerId = null;
+  let statusIndex = 0;
+  let previousTipIndex = -1;
+  let tipBag = [];
+
+  function getElements() {
+    return {
+      overlay: document.getElementById("alchemistLoadingOverlay"),
+      status: document.getElementById("alchemistLoaderStatus"),
+      tip: document.getElementById("alchemistLoaderTip")
+    };
+  }
+
+  function renderStatus(text) {
+    const { status } = getElements();
+    if (status) status.textContent = text;
+  }
+
+  function setStatus(text) {
+    if (statusTimerId) {
+      clearInterval(statusTimerId);
+      statusTimerId = null;
+    }
+    if (typeof text === "string" && text.trim()) renderStatus(text.trim());
+  }
+
+  function nextTip() {
+    if (!tipBag.length) {
+      tipBag = ALCHEMIST_LOADING_TIPS
+        .map((_, index) => index)
+        .filter((index) => index !== previousTipIndex);
+      for (let index = tipBag.length - 1; index > 0; index--) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [tipBag[index], tipBag[swapIndex]] = [tipBag[swapIndex], tipBag[index]];
+      }
+    }
+    previousTipIndex = tipBag.pop();
+    return ALCHEMIST_LOADING_TIPS[previousTipIndex];
+  }
+
+  function rotateTip(fade = true) {
+    const { tip } = getElements();
+    if (!tip) return;
+    const text = nextTip();
+    if (!fade || !tip.textContent) {
+      tip.textContent = text;
+      return;
+    }
+    tip.classList.add("is-fading");
+    clearTimeout(tipFadeTimerId);
+    tipFadeTimerId = window.setTimeout(() => {
+      tip.textContent = text;
+      requestAnimationFrame(() => tip.classList.remove("is-fading"));
+    }, 220);
+  }
+
+  function stopTimers() {
+    clearInterval(statusTimerId);
+    clearInterval(tipTimerId);
+    clearTimeout(tipFadeTimerId);
+    statusTimerId = null;
+    tipTimerId = null;
+    tipFadeTimerId = null;
+  }
+
+  async function show(initialStatusText) {
+    const { overlay } = getElements();
+    const firstOperation = activeOperations === 0;
+    activeOperations += 1;
+    if (hideTimerId) {
+      clearTimeout(hideTimerId);
+      hideTimerId = null;
+    }
+
+    if (overlay) {
+      overlay.classList.remove("hidden", "is-hiding");
+      if (firstOperation) overlay.classList.remove("is-visible");
+      overlay.setAttribute("aria-hidden", "false");
+      overlay.setAttribute("aria-busy", "true");
+    }
+
+    if (firstOperation) {
+      stopTimers();
+      rotateTip(false);
+      tipTimerId = window.setInterval(() => rotateTip(true), 5500);
+      if (typeof initialStatusText === "string" && initialStatusText.trim()) {
+        renderStatus(initialStatusText.trim());
+      } else {
+        statusIndex = 0;
+        renderStatus(ALCHEMIST_LOADING_STATUSES[statusIndex]);
+        statusTimerId = window.setInterval(() => {
+          statusIndex = (statusIndex + 1) % ALCHEMIST_LOADING_STATUSES.length;
+          renderStatus(ALCHEMIST_LOADING_STATUSES[statusIndex]);
+        }, 4000);
+      }
+    } else if (typeof initialStatusText === "string" && initialStatusText.trim()) {
+      setStatus(initialStatusText);
+    }
+
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    if (firstOperation && overlay) overlay.classList.add("is-visible");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+
+  function hide() {
+    if (activeOperations === 0) return;
+    activeOperations -= 1;
+    if (activeOperations > 0) return;
+
+    stopTimers();
+    const { overlay } = getElements();
+    if (!overlay) return;
+    overlay.setAttribute("aria-busy", "false");
+    overlay.setAttribute("aria-hidden", "true");
+    overlay.classList.remove("is-visible");
+    overlay.classList.add("is-hiding");
+    hideTimerId = window.setTimeout(() => {
+      if (activeOperations === 0) {
+        overlay.classList.add("hidden");
+        overlay.classList.remove("is-hiding");
+      }
+      hideTimerId = null;
+    }, 300);
+  }
+
+  return Object.freeze({ show, setStatus, hide });
+})();
+
+window.AlchemistLoader = AlchemistLoader;
+
+function initAlchemistLoaderImage() {
+  const image = document.getElementById("alchemistLoaderCatGif");
+  if (!image) return;
+  image.onerror = () => {
+    if (image.dataset.fallbackApplied !== "true") {
+      image.dataset.fallbackApplied = "true";
+      image.hidden = false;
+      image.src = getAssetUrl("catAndCauldron");
+    } else {
+      image.hidden = true;
+    }
+  };
+  image.src = getAssetUrl("catCauldronBrew");
+}
+
 function promptMissingApiKey() {
   showToast("Brak klucza Gemini API — kliknij przycisk „api” w górnym pasku i wklej swój klucz.", "warning");
   const btn = document.getElementById("apiMenuBtn");
@@ -1144,7 +1345,6 @@ function launchSparksToWorkshop(sourceEl, count = 4) {
       }
       if (t >= 1) {
         spark.remove();
-        if (i === count - 1) workshopEffects.flashAlpha = 0.85;
         return;
       }
       const u = 1 - t;
@@ -1156,6 +1356,120 @@ function launchSparksToWorkshop(sourceEl, count = 4) {
     }
     requestAnimationFrame(step);
   }
+}
+
+function getFillingVialIndex(completed, total) {
+  const progress = total > 0 ? Math.max(0, Math.min(1, completed / total)) : 0;
+  return Math.max(0, Math.min(3, Math.ceil(progress * 4) - 1));
+}
+
+function getQuizCompletedCount(session) {
+  return session.quizRuneStates.filter((status) => status === "correct").length;
+}
+
+function updateAlchemyVials(completed, total, mode) {
+  const dock = document.getElementById("alchemyVialsDock");
+  if (!dock) return;
+
+  const startMode = mode === "start";
+  const safeTotal = startMode ? 0 : Math.max(0, Number(total) || 0);
+  const safeCompleted = startMode ? 0 : Math.max(0, Math.min(safeTotal, Number(completed) || 0));
+  const progress = safeTotal > 0 ? safeCompleted / safeTotal : 0;
+  const description = startMode
+    ? "Naczynia destylacyjne gotowe na esencję"
+    : `Postęp destylacji: ${safeCompleted} z ${safeTotal}`;
+
+  dock.title = description;
+  dock.setAttribute("aria-label", description);
+  dock.classList.toggle("is-start", startMode);
+  const caption = dock.querySelector(".alchemy-vials-caption");
+  if (caption) {
+    caption.textContent = startMode
+      ? "Naczynia destylacyjne gotowe na esencję"
+      : "Esencja transmutacji wypełnia naczynia";
+  }
+
+  dock.querySelectorAll(".alchemy-vial").forEach((vial, index) => {
+    const fill = Math.max(0, Math.min(1, progress * 4 - index)) * 100;
+    vial.dataset.fillTarget = `${fill}%`;
+    if (vial.dataset.sparkPending !== "true") {
+      const liquid = vial.querySelector(".vial-liquid");
+      if (liquid) liquid.style.height = `${fill}%`;
+    }
+    vial.classList.toggle("is-full", fill >= 99.9);
+    vial.classList.toggle("is-active", !startMode && progress < 1 && index === Math.min(3, Math.floor(progress * 4)));
+  });
+}
+
+function launchSparkToVial(sourceElement, vialIndex) {
+  const dock = document.getElementById("alchemyVialsDock");
+  const vials = dock ? Array.from(dock.querySelectorAll(".alchemy-vial")) : [];
+  const targetVial = vials[Math.max(0, Math.min(vials.length - 1, vialIndex))];
+  if (!sourceElement || !targetVial) return;
+
+  const sourceRect = sourceElement.getBoundingClientRect();
+  const targetRect = targetVial.getBoundingClientRect();
+  if (sourceRect.width < 1 || targetRect.width < 1) return;
+
+  const startX = sourceRect.left + sourceRect.width / 2;
+  const startY = sourceRect.top + sourceRect.height / 2;
+  const endX = targetRect.left + targetRect.width / 2;
+  const endY = targetRect.top + targetRect.height / 2;
+  const controlX = (startX + endX) / 2 - 48;
+  const controlY = Math.min(startY, endY) - 78;
+  const layer = document.getElementById("sparkLayer");
+  if (!layer) return;
+
+  targetVial.dataset.sparkPending = "true";
+  for (let index = 0; index < 5; index++) {
+    const spark = document.createElement("span");
+    const isMainSpark = index === 0;
+    spark.className = `alchemy-flight-spark${isMainSpark ? "" : " is-trail"}`;
+    spark.style.setProperty("--spark-size", isMainSpark ? "10px" : `${4 + (index % 2)}px`);
+    layer.appendChild(spark);
+
+    const offsetX = isMainSpark ? 0 : (index % 2 ? -1 : 1) * (5 + index * 2);
+    const offsetY = isMainSpark ? 0 : 4 + index * 3;
+    const duration = 590 + (index % 3) * 25;
+    const animation = spark.animate([
+      { transform: `translate3d(${startX + offsetX}px, ${startY + offsetY}px, 0) scale(0.55)`, opacity: 0 },
+      { transform: `translate3d(${controlX + offsetX}px, ${controlY + offsetY}px, 0) scale(1)`, opacity: 1, offset: 0.48 },
+      { transform: `translate3d(${endX}px, ${endY}px, 0) scale(0.25)`, opacity: 0.1 }
+    ], {
+      duration,
+      delay: index * 24,
+      easing: "cubic-bezier(0.24, 0.72, 0.3, 1)",
+      fill: "forwards"
+    });
+
+    animation.onfinish = () => {
+      spark.remove();
+      if (!isMainSpark) return;
+      const liquid = targetVial.querySelector(".vial-liquid");
+      targetVial.dataset.sparkPending = "false";
+      if (liquid) liquid.style.height = targetVial.dataset.fillTarget || "0%";
+      targetVial.classList.remove("vial-pulse", "vial-splash");
+      void targetVial.offsetWidth;
+      targetVial.classList.add("vial-pulse", "vial-splash");
+      window.setTimeout(() => targetVial.classList.remove("vial-pulse", "vial-splash"), 720);
+    };
+  }
+}
+
+function rippleWrongAnswerOverVial() {
+  const dock = document.getElementById("alchemyVialsDock");
+  const vials = dock ? Array.from(dock.querySelectorAll(".alchemy-vial")) : [];
+  if (!vials.length) return;
+
+  const progress = state.session.view === "phase1"
+    ? state.session.readCompleted.length / Math.max(1, state.session.chunks.length)
+    : getQuizCompletedCount(state.session) / Math.max(1, state.session.quizTotalCount);
+  const index = Math.min(3, Math.floor(Math.max(0, Math.min(1, progress)) * 4));
+  const activeVial = vials[index];
+  activeVial.classList.remove("vial-mist");
+  void activeVial.offsetWidth;
+  activeVial.classList.add("vial-mist");
+  window.setTimeout(() => activeVial.classList.remove("vial-mist"), 600);
 }
 
 function triggerWrongSmokePuff() {
@@ -1301,55 +1615,6 @@ function getCurrentGrowthStage() {
   return 1;
 }
 
-function drawWorkshopFlame(ctx, w, h, t) {
-  const tier = workshopEffects.flameTier;
-  const cx = w * 0.5;
-  const baseY = h * 0.78;
-  const sway = Math.sin(t * 0.008) * (w * 0.006);
-  const pulse = 0.88 + 0.16 * Math.sin(t * 0.011);
-  const radius = Math.round(w * (tier === 2 ? 0.042 : tier === 1 ? 0.036 : 0.03) * pulse);
-
-  let outerCol = "rgba(245, 166, 35, 0.72)";
-  let innerCol = "rgba(255, 224, 130, 0.92)";
-  let glowCol = "rgba(245, 166, 35, 0.25)";
-
-  if (tier === 1) {
-    outerCol = "rgba(56, 189, 248, 0.78)";
-    innerCol = "rgba(224, 242, 254, 0.94)";
-    glowCol = "rgba(56, 189, 248, 0.32)";
-  } else if (tier === 2) {
-    outerCol = "rgba(168, 85, 247, 0.8)";
-    innerCol = "rgba(245, 214, 138, 0.96)";
-    glowCol = "rgba(192, 132, 252, 0.38)";
-  }
-
-  ctx.save();
-  const halo = ctx.createRadialGradient(cx, baseY - radius * 0.2, 2, cx, baseY - radius * 0.2, radius * 2.5);
-  halo.addColorStop(0, glowCol);
-  halo.addColorStop(1, "transparent");
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(cx, baseY - radius * 0.2, radius * 2.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = outerCol;
-  ctx.beginPath();
-  ctx.moveTo(cx - radius * 0.7, baseY);
-  ctx.quadraticCurveTo(cx - radius * 0.5, baseY - radius, cx + sway, baseY - radius * 1.45);
-  ctx.quadraticCurveTo(cx + radius * 0.5, baseY - radius, cx + radius * 0.7, baseY);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = innerCol;
-  ctx.beginPath();
-  ctx.moveTo(cx - radius * 0.34, baseY);
-  ctx.quadraticCurveTo(cx, baseY - radius * 0.92, cx + sway * 0.6, baseY - radius * 0.95);
-  ctx.quadraticCurveTo(cx + radius * 0.2, baseY - radius * 0.4, cx + radius * 0.34, baseY);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
 function drawWorkshopCanvas(t) {
   const canvas = document.getElementById("workshopCanvas");
   if (!canvas) return;
@@ -1366,20 +1631,6 @@ function drawWorkshopCanvas(t) {
   const w = canvas.width;
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-
-  if (assets.bgImg?.naturalWidth > 0) {
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(assets.bgImg, 0, 0, w, h);
-  } else {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "#1d140f");
-    g.addColorStop(0.7, "#352318");
-    g.addColorStop(1, "#24160d");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "#121c3c";
-    ctx.fillRect(w * 0.625, h * 0.11, w * 0.25, h * 0.44);
-  }
 
   // Gwiazdki wyłącznie w szybie okna
   const winX = w * 0.625;
@@ -1398,55 +1649,6 @@ function drawWorkshopCanvas(t) {
     ctx.fill();
   }
   ctx.restore();
-
-  // Płomień pod kociołkiem reagujący na serię (kamienie milowe co 5 i 10)
-  drawWorkshopFlame(ctx, w, h, t);
-
-  // Rosnący okaz na środku stołu (ostry pixel-art: imageSmoothingEnabled = false)
-  const stage = getCurrentGrowthStage();
-  const sp = state.session.pendingReward?.specimen || getNextSpecimenForShelf(state.activeShelfId);
-  const spCanvas = document.createElement("canvas");
-  spCanvas.width = 96;
-  spCanvas.height = 96;
-  drawSpecimenSprite(spCanvas, sp, Math.floor(t / 350), false, stage === 4 && state.streak >= 3);
-  const spSize = Math.round(h * (0.21 + stage * 0.038));
-
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  try {
-    ctx.filter = stage === 4 ? "none" : `blur(${(4 - stage) * 1.4}px) brightness(${0.28 + stage * 0.18})`;
-  } catch (_) {}
-  ctx.drawImage(spCanvas, Math.round(w * 0.5 - spSize / 2), Math.round(h * 0.655 - spSize), spSize, spSize);
-  ctx.restore();
-
-  // Reakcja chowańca (świetlisty ognik) przy kamieniach milowych
-  if (t < workshopEffects.familiarBoostUntil) {
-    const angle = t * 0.009;
-    const fx = w * 0.5 + Math.cos(angle) * (w * 0.14);
-    const fy = h * 0.46 + Math.sin(angle * 1.7) * (h * 0.08);
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = workshopEffects.flameTier >= 2 ? "#f5d68a" : "#7dd3fc";
-    const sq = Math.max(4, Math.round(w * 0.015));
-    ctx.fillRect(Math.round(fx - sq / 2), Math.round(fy - sq / 2), sq, sq);
-    ctx.restore();
-  }
-
-  // Rozbłysk kociołka po dotarciu iskier
-  if (workshopEffects.flashAlpha > 0.01) {
-    ctx.save();
-    const cx = w * 0.5;
-    const cy = h * 0.58;
-    const r = Math.min(w, h) * 0.45;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-    grad.addColorStop(0, `rgba(255, 240, 170, ${workshopEffects.flashAlpha * 0.72})`);
-    grad.addColorStop(0.55, `rgba(245, 185, 66, ${workshopEffects.flashAlpha * 0.25})`);
-    grad.addColorStop(1, "transparent");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-    workshopEffects.flashAlpha = Math.max(0, workshopEffects.flashAlpha - 0.04);
-  }
 
   // Delikatne fioletowe „puf” dymu po błędnej odpowiedzi w quizie
   if (workshopEffects.smokeAlpha > 0.01) {
@@ -1602,8 +1804,215 @@ function removeSpriteBackground(canvas) {
   return canvas;
 }
 
+function preloadWorkshopImages() {
+  const files = [
+    ASSET_CONFIG.background,
+    ...Object.values(CAT_POSES),
+    ASSET_CONFIG.cauldron,
+    ASSET_CONFIG.catAndCauldron,
+    ASSET_CONFIG.catCauldronBrew
+  ];
+
+  [...new Set(files)].forEach((file) => {
+    const image = new Image();
+    image.onerror = () => {};
+    image.src = getAssetUrl(file);
+    workshopSpritePreloads[file] = image;
+  });
+}
+
+function setCatPose(nextPose, withTransition = true) {
+  const cat = document.getElementById("workshopCatSprite");
+  if (!cat) return;
+  const poseName = CAT_POSES[nextPose] ? nextPose : "sleep";
+  if (cat.dataset.pose === poseName && !withTransition) return;
+  const anchor = cat.closest(".workshop-cat-anchor");
+  if (anchor) anchor.style.setProperty("--cat-offset-x", `${withTransition ? randomInt(-12, 12) : 0}px`);
+  clearTimeout(catMorphTimerId);
+  cat.classList.remove("cat-morphing");
+  if (withTransition) {
+    void cat.offsetWidth;
+    cat.classList.add("cat-morphing");
+    catMorphTimerId = window.setTimeout(() => cat.classList.remove("cat-morphing"), 240);
+  }
+  cat.dataset.pose = poseName;
+  cat.hidden = false;
+  cat.src = getAssetUrl(CAT_POSES[poseName]);
+}
+
+function getRestingCatPose() {
+  return state.session.view === "phase1" ? "sit" : state.session.view === "start" ? "sleep" : "stand";
+}
+
+function deactivateWorkshopBrewing() {
+  const frame = document.getElementById("workshopCanvasFrame");
+  if (!frame) return;
+  const wasBrewing = frame.classList.contains("is-brewing");
+  clearTimeout(workshopBrewTimerId);
+  frame.classList.remove("is-brewing", "cat-brew-flash", "is-unbrewing");
+  setCatPose(getRestingCatPose(), false);
+  if (wasBrewing) {
+    frame.classList.add("is-unbrewing");
+    workshopBrewTimerId = window.setTimeout(() => {
+      frame.classList.remove("is-unbrewing");
+      workshopBrewTimerId = null;
+    }, 280);
+  } else {
+    workshopBrewTimerId = null;
+  }
+}
+
+function activateWorkshopBrewing(duration = 4500) {
+  const frame = document.getElementById("workshopCanvasFrame");
+  if (!frame) return;
+  clearTimeout(workshopBrewTimerId);
+  frame.classList.remove("is-unbrewing");
+  frame.classList.add("is-brewing");
+  frame.classList.remove("cat-brew-flash");
+  void frame.offsetWidth;
+  frame.classList.add("cat-brew-flash");
+  window.setTimeout(() => frame.classList.remove("cat-brew-flash"), 540);
+  workshopBrewTimerId = window.setTimeout(() => {
+    deactivateWorkshopBrewing();
+  }, duration);
+}
+
+function pickNextCatPose(currentStreak) {
+  const currentPose = document.getElementById("workshopCatSprite")?.dataset.pose || "sleep";
+  const activePoses = ["sit", "stand", "stretch", "lick"];
+  if (currentStreak >= 3) {
+    const activeChoices = activePoses.filter((pose) => pose !== currentPose);
+    if (activeChoices.length && (currentPose !== "sleep" || Math.random() < 0.85)) {
+      return activeChoices[randomInt(0, activeChoices.length - 1)];
+    }
+    if (currentPose !== "sleep") return "sleep";
+  }
+  const choices = Object.keys(CAT_POSES).filter((pose) => pose !== currentPose);
+  return choices[randomInt(0, choices.length - 1)];
+}
+
+function burstCatSparkAt(cat) {
+  const layer = document.getElementById("sparkLayer");
+  const rect = cat.getBoundingClientRect();
+  if (!layer || rect.width < 1 || rect.height < 1) return;
+
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const sparkCount = randomInt(8, 12);
+  for (let index = 0; index < sparkCount; index++) {
+    const angle = (Math.PI * 2 * index) / sparkCount + (Math.random() - 0.5) * 0.22;
+    const distance = randomInt(28, 62);
+    const spark = document.createElement("span");
+    spark.className = "cat-spark-burst";
+    spark.style.setProperty("--spark-size", `${randomInt(4, 8)}px`);
+    layer.appendChild(spark);
+    const endX = centerX + Math.cos(angle) * distance;
+    const endY = centerY + Math.sin(angle) * distance;
+    const animation = spark.animate([
+      { transform: `translate3d(${centerX}px, ${centerY}px, 0) scale(0.35)`, opacity: 0 },
+      { transform: `translate3d(${endX}px, ${endY}px, 0) scale(1)`, opacity: 1, offset: 0.28 },
+      { transform: `translate3d(${endX * 1.08}px, ${endY * 1.08}px, 0) scale(0.1)`, opacity: 0 }
+    ], { duration: 450, easing: "ease-out", fill: "forwards" });
+    animation.onfinish = () => spark.remove();
+  }
+}
+
+function triggerCatDopamineBoost(sourceElement, currentStreak) {
+  const cat = document.getElementById("workshopCatSprite");
+  const layer = document.getElementById("sparkLayer");
+  if (!sourceElement || !cat || cat.hidden || !layer) return;
+
+  const sourceRect = sourceElement.getBoundingClientRect();
+  const catRect = cat.getBoundingClientRect();
+  if (sourceRect.width < 1 || catRect.width < 1 || catRect.height < 1) return;
+
+  const startX = sourceRect.left + sourceRect.width / 2;
+  const startY = sourceRect.top + sourceRect.height / 2;
+  const endX = catRect.left + catRect.width / 2;
+  const endY = catRect.top + catRect.height / 2;
+  const controlX = (startX + endX) / 2 + (endX - startX) * 0.12;
+  const controlY = Math.min(startY, endY) - 112;
+  const isQuizMilestone = state.session.view === "phase2" && currentStreak > 0 && currentStreak % 5 === 0;
+  const isFinalStudyAction = state.session.view === "phase1"
+    && state.session.chunks.length > 0
+    && state.session.readCompleted.length >= state.session.chunks.length;
+
+  for (let index = 0; index < 6; index++) {
+    const spark = document.createElement("span");
+    const isMainSpark = index === 0;
+    spark.className = `cat-spark-flight${isMainSpark ? "" : " is-trail"}`;
+    spark.style.setProperty("--spark-size", isMainSpark ? "12px" : `${randomInt(4, 7)}px`);
+    layer.appendChild(spark);
+    const offsetX = isMainSpark ? 0 : (Math.random() - 0.5) * 20;
+    const offsetY = isMainSpark ? 0 : 6 + index * 3;
+    const animation = spark.animate([
+      { transform: `translate3d(${startX + offsetX}px, ${startY + offsetY}px, 0) scale(0.45)`, opacity: 0 },
+      { transform: `translate3d(${controlX + offsetX}px, ${controlY + offsetY}px, 0) scale(1.15)`, opacity: 1, offset: 0.5 },
+      { transform: `translate3d(${endX}px, ${endY}px, 0) scale(0.2)`, opacity: 0.12 }
+    ], {
+      duration: 600,
+      delay: index * 18,
+      easing: "cubic-bezier(0.2, 0.72, 0.25, 1)",
+      fill: "forwards"
+    });
+
+    animation.onfinish = () => {
+      spark.remove();
+      if (!isMainSpark) return;
+      burstCatSparkAt(cat);
+      AudioEngine.catSpark();
+      setCatPose(pickNextCatPose(currentStreak), true);
+      if (isQuizMilestone || isFinalStudyAction) activateWorkshopBrewing(4500);
+    };
+  }
+}
+
+function registerCorrectActionForCat(sourceElement, currentStreak) {
+  const session = state.session;
+  if (!session.catSummoned || session.onboardingInProgress) return;
+
+  session.catSparkCounter += 1;
+  const quizMilestone = session.view === "phase2" && currentStreak > 0 && currentStreak % 5 === 0;
+  const studyComplete = session.view === "phase1"
+    && session.chunks.length > 0
+    && session.readCompleted.length >= session.chunks.length;
+  if (session.catSparkCounter < session.catSparkTarget && !quizMilestone && !studyComplete) return;
+
+  session.catSparkCounter = 0;
+  session.catSparkTarget = randomInt(2, 4);
+  triggerCatDopamineBoost(sourceElement, currentStreak);
+}
+
+function initWorkshopSceneSprites() {
+  preloadWorkshopImages();
+
+  const background = document.getElementById("workshopBackgroundSprite");
+  const cauldron = document.getElementById("workshopCauldronSprite");
+  const cat = document.getElementById("workshopCatSprite");
+  const combined = document.getElementById("workshopCatCauldronSprite");
+  if (background) background.src = getAssetUrl("background");
+  if (cat) cat.onerror = () => { cat.hidden = true; };
+  if (cauldron) {
+    cauldron.onerror = () => { cauldron.hidden = true; };
+    cauldron.src = getAssetUrl("cauldron");
+  }
+  if (combined) {
+    combined.onerror = () => {
+      if (combined.dataset.fallbackApplied !== "true") {
+        combined.dataset.fallbackApplied = "true";
+        combined.hidden = false;
+        combined.src = getAssetUrl("catAndCauldron");
+      } else {
+        combined.hidden = true;
+        document.getElementById("workshopCanvasFrame")?.classList.remove("is-brewing");
+      }
+    };
+    combined.src = getAssetUrl("catCauldronBrew");
+  }
+}
+
 /**
- * Ładuje zewnętrzne zasoby graficzne (tło pracowni, półkę oraz arkusze sprite'ów 3x2)
+ * Ładuje zewnętrzne zasoby graficzne półki oraz arkusze sprite'ów 3x2
  * i wycina z nich tło za pomocą removeSpriteBackground.
  */
 async function initExternalAssets() {
@@ -1617,12 +2026,11 @@ async function initExternalAssets() {
     img.src = url;
   });
 
-  const [bg, shelf, plant, gem, butterfly, shroom] = await Promise.all([
-    loadFile("background"), loadFile("shelf"), loadFile("plant"),
+  const [shelf, plant, gem, butterfly, shroom] = await Promise.all([
+    loadFile("shelf"), loadFile("plant"),
     loadFile("gem"), loadFile("butterfly"), loadFile("shroom")
   ]);
 
-  if (bg) assets.bgImg = bg;
   if (shelf) assets.shelfImg = shelf;
 
   [["plant", plant], ["gem", gem], ["butterfly", butterfly], ["shroom", shroom]].forEach(([key, img]) => {
@@ -1695,6 +2103,7 @@ function updateSoundPopoverUI() {
 }
 
 function switchTab(tabName) {
+  if (tabName !== "pracownia") deactivateWorkshopBrewing();
   state.activeTab = tabName;
   AudioEngine.plink();
   updateHeaderCountersAndTabs();
@@ -1801,7 +2210,21 @@ function renderNextSpecimenTarget() {
 
 function renderPracownia() {
   const v = state.session.view;
+  if (lastWorkshopSceneView !== null && lastWorkshopSceneView !== v) deactivateWorkshopBrewing();
+  lastWorkshopSceneView = v;
   syncCompactWorkshopMobile(v);
+  setCatPose(v === "start" ? "sleep" : v === "phase1" ? "sit" : "stand", false);
+  if (v === "phase1") {
+    updateAlchemyVials(state.session.readCompleted.length, state.session.chunks.length, v);
+  } else if (v === "phase2") {
+    updateAlchemyVials(getQuizCompletedCount(state.session), state.session.quizTotalCount, v);
+  } else if (v === "reward" && state.session.activeQuiz) {
+    updateAlchemyVials(getQuizCompletedCount(state.session), state.session.quizTotalCount, v);
+  } else if (v === "reward") {
+    updateAlchemyVials(state.session.readCompleted.length, state.session.chunks.length, v);
+  } else {
+    updateAlchemyVials(0, 0, "start");
+  }
   document.getElementById("studioStateStart").classList.toggle("hidden", v !== "start");
   document.getElementById("studioStatePhase1").classList.toggle("hidden", v !== "phase1");
   document.getElementById("studioStatePhase2").classList.toggle("hidden", v !== "phase2");
@@ -1836,6 +2259,7 @@ function launchStudySession(bookId) {
     readCompleted: [],
     flashcardContentRevealed: false
   };
+  updateAlchemyVials(0, state.session.chunks.length, "phase1");
   updateHeaderCountersAndTabs();
   renderPracownia();
   saveStateToStorage();
@@ -1862,6 +2286,7 @@ function launchSavedQuizSession(quiz) {
     quizBonusStarAwarded: false,
     currentFeedback: null
   };
+  updateAlchemyVials(0, state.session.quizTotalCount, "phase2");
   document.getElementById("quizConfigModal").classList.add("hidden");
   updateHeaderCountersAndTabs();
   renderPracownia();
@@ -1915,6 +2340,7 @@ function updatePhase1ProgressUI(doneCount, totalCount) {
   const dropsEl = document.getElementById("phase1EssenceDrops");
   const quizLabelEl = document.getElementById("phase1OpenQuizLabel");
 
+  updateAlchemyVials(doneCount, totalCount, "phase1");
   if (bar) bar.style.width = `${pct}%`;
   if (dropsEl) dropsEl.textContent = `${doneCount} / ${totalCount} kropli esencji`;
   if (quizLabelEl) {
@@ -2012,6 +2438,7 @@ function updatePhase2ProgressUI(currentOriginalIdx, totalCount, correctCount, ru
   const barEl = document.getElementById("phase2ProgressBar");
 
   const displayNum = Math.min(state.session.quizDoneCount + 1, Math.max(totalCount, 1));
+  updateAlchemyVials(getQuizCompletedCount(state.session), totalCount, "phase2");
   if (counterEl) counterEl.textContent = `Pytanie ${displayNum} / ${totalCount}`;
   if (correctTextEl) correctTextEl.textContent = `${correctCount}`;
 
@@ -2033,13 +2460,11 @@ function updatePhase2ProgressUI(currentOriginalIdx, totalCount, correctCount, ru
   }
 }
 
-function handleQuizMilestone(streak, sourceEl) {
+function handleQuizMilestone(streak) {
   syncFlameTierFromStreak(streak);
   updateWorkshopPills();
 
   if (streak > 0 && streak % 5 === 0) {
-    workshopEffects.familiarBoostUntil = performance.now() + 2600;
-    launchSparksToWorkshop(sourceEl, 5);
     showToast(`Kamień milowy! Płomień ${streak} — ogień pod kociołkiem zmienia barwę.`, "success");
   }
 
@@ -2139,15 +2564,19 @@ function renderPhase2Step() {
     btn.addEventListener("click", () => {
       if (opt.correct) {
         AudioEngine.drop();
-        launchSparksToWorkshop(btn, 4);
         state.streak += 1;
         if (!entry.isRetry) s.quizCorrectCount += 1;
         s.quizRuneStates[entry.originalIndex] = "correct";
         s.currentFeedback = { correct: true };
-        handleQuizMilestone(state.streak, btn);
+        const completedQuestions = getQuizCompletedCount(s);
+        launchSparkToVial(btn, getFillingVialIndex(completedQuestions, s.quizTotalCount));
+        updateAlchemyVials(completedQuestions, s.quizTotalCount, "phase2");
+        registerCorrectActionForCat(btn, state.streak);
+        handleQuizMilestone(state.streak);
       } else {
         triggerWrongSmokePuff();
         launchPuffCloud(btn);
+        rippleWrongAnswerOverVial();
         state.streak = 0;
         syncFlameTierFromStreak(0);
         s.quizMistakes += 1;
@@ -2398,6 +2827,8 @@ async function runCleaningPreviewInModal() {
   const apiKey = String(state.geminiApiKey || "").trim();
   const btn = document.getElementById("previewCleaningBtn");
   const prevLabel = btn ? btn.textContent : "";
+  const loader = window.AlchemistLoader;
+  let loaderStarted = false;
 
   if (btn && apiKey) {
     btn.disabled = true;
@@ -2405,6 +2836,10 @@ async function runCleaningPreviewInModal() {
   }
 
   try {
+    if (loader) {
+      loaderStarted = true;
+      await loader.show(apiKey ? "Gemini AI oczyszcza tekst z wykładowego szumu…" : "Oczyszczamy tekst z materiału…");
+    }
     const rep = apiKey
       ? await window.Didici.PdfAI.cleanNoiseWithAI(raw, apiKey, showToast)
       : window.Didici.PdfAI.cleanNoiseLocal(raw);
@@ -2416,7 +2851,11 @@ async function runCleaningPreviewInModal() {
     document.getElementById("cleaningRemovedCountBadge").textContent = `Odrzucono: ${(rep.removedItems || []).length}`;
     renderCleaningPreviewPane(rep, currentCleanPreviewTab, document.getElementById("cleaningPreviewPane"), ".clean-tab-btn");
     return rep;
+  } catch (err) {
+    showToast(`Nie udało się oczyścić tekstu: ${err.message}`, "error");
+    return null;
   } finally {
+    if (loaderStarted) loader.hide();
     if (btn) {
       btn.disabled = false;
       if (prevLabel) btn.textContent = prevLabel;
@@ -2425,7 +2864,13 @@ async function runCleaningPreviewInModal() {
 }
 
 async function handlePdfOrTxtFile(file) {
+  const loader = window.AlchemistLoader;
+  let loaderStarted = false;
   try {
+    if (loader) {
+      loaderStarted = true;
+      await loader.show(/\.pdf$/i.test(file?.name || "") ? "Odczytujemy strony z pliku PDF…" : "Odczytujemy plik tekstowy…");
+    }
     const res = await window.Didici.PdfAI.extractFromFile(file);
     document.getElementById("bookRawTextInput").value = res.text;
     document.getElementById("rawCharCounter").textContent = `${res.text.length} znaków`;
@@ -2436,6 +2881,8 @@ async function handlePdfOrTxtFile(file) {
     }
   } catch (err) {
     showToast(err.message, "error");
+  } finally {
+    if (loaderStarted) loader.hide();
   }
 }
 
@@ -2450,17 +2897,25 @@ async function saveNewBookFromModal() {
   const prevText = saveBtn.textContent;
   saveBtn.disabled = true;
   saveBtn.textContent = "Przetwarzam księgę…";
+  const loader = window.AlchemistLoader;
+  let loaderStarted = false;
 
   try {
+    if (loader) {
+      loaderStarted = true;
+      await loader.show("Przygotowujemy materiał do nauki…");
+    }
     const apiKey = String(state.geminiApiKey || "").trim();
 
     let report = currentCleaningDraft && currentCleaningDraft.rawText === raw ? currentCleaningDraft : null;
     if (!report) {
+      loader?.setStatus(apiKey ? "Gemini AI oczyszcza tekst z wykładowego szumu…" : "Oczyszczamy tekst lokalnie…");
       report = apiKey
         ? await window.Didici.PdfAI.cleanNoiseWithAI(raw, apiKey, showToast)
         : window.Didici.PdfAI.cleanNoiseLocal(raw);
     }
 
+    loader?.setStatus(apiKey ? "Gemini AI tworzy krótkie fragmenty wiedzy…" : "Dzielimy materiał na krótkie fragmenty wiedzy…");
     const chunks = await window.Didici.PdfAI.chunkKnowledgeText({
       cleanText: report.cleanText || raw,
       apiKey,
@@ -2503,7 +2958,10 @@ async function saveNewBookFromModal() {
     renderLibraryShelves();
     renderStartDeckSelect();
     showToast(`Dodano księgę „${newBook.title}” (${chunks.length} fragmentów wiedzy).`, "success");
+  } catch (err) {
+    showToast(`Nie udało się przetworzyć materiału: ${err.message}`, "error");
   } finally {
+    if (loaderStarted) loader.hide();
     saveBtn.disabled = false;
     saveBtn.textContent = prevText;
   }
@@ -2632,8 +3090,14 @@ async function handleGenerateQuizSubmit() {
   const prevLabel = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Generuję pytania AI…";
+  const loader = window.AlchemistLoader;
+  let loaderStarted = false;
 
   try {
+    if (loader) {
+      loaderStarted = true;
+      await loader.show("Gemini AI destyluje pytania z materiału…");
+    }
     const questions = await window.Didici.PdfAI.generateQuizWithAI({
       sourceText, count, style, includeDates, includeNames, apiKey, onToast: showToast
     });
@@ -2657,6 +3121,7 @@ async function handleGenerateQuizSubmit() {
   } catch (err) {
     showToast(`Nie udało się wygenerować testu: ${err.message}`, "error");
   } finally {
+    if (loaderStarted) loader.hide();
     btn.disabled = false;
     btn.textContent = prevLabel;
   }
@@ -2920,8 +3385,13 @@ function bindAllEvents() {
     const chunk = s.chunks[s.readIndex];
     if (!chunk) return;
     AudioEngine.drop();
-    launchSparksToWorkshop(ev.currentTarget, 4);
-    if (!s.readCompleted.includes(chunk.id)) s.readCompleted.push(chunk.id);
+    const isNewCompletion = !s.readCompleted.includes(chunk.id);
+    if (isNewCompletion) s.readCompleted.push(chunk.id);
+    if (isNewCompletion) {
+      launchSparkToVial(ev.currentTarget, getFillingVialIndex(s.readCompleted.length, s.chunks.length));
+      registerCorrectActionForCat(ev.currentTarget, state.streak);
+    }
+    updateAlchemyVials(s.readCompleted.length, s.chunks.length, "phase1");
 
     if (s.readCompleted.length < s.chunks.length) {
       // Przejdź do następnej nieprzyswojonej karty (z zawijaniem kolejki)
@@ -3266,6 +3736,8 @@ window.onload = function () {
   ensureActiveBookValid();
   bindAllEvents();
   updateHeaderCountersAndTabs();
+  initAlchemistLoaderImage();
+  initWorkshopSceneSprites();
   renderPracownia();
   startWorkshopLoop();
   startCollectionAnimator();
