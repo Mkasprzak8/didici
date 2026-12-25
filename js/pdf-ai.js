@@ -17,6 +17,21 @@ window.Didici = window.Didici || {};
     { reason: "Numeracja slajdu / strony", rx: /^(slajd|strona|str\.|page)\s*\d+(\s*\/\s*\d+)?$/i }
   ];
 
+  async function withAlchemistLoader(statusText, operation) {
+    const loader = window.AlchemistLoader;
+    if (!loader) return operation();
+
+    let loaderStarted = false;
+    try {
+      const ready = loader.show(statusText);
+      loaderStarted = true;
+      await ready;
+      return await operation();
+    } finally {
+      if (loaderStarted) loader.hide();
+    }
+  }
+
   /* ===================================================================
      0. POMOCNIKI TYTUŁÓW I GRANIC WYRAZÓW (FAZA 1)
      =================================================================== */
@@ -96,48 +111,52 @@ window.Didici = window.Didici || {};
      1. EKSTRAKCJA PDF / TXT PO STRONIE PRZEGLĄDARKI
      =================================================================== */
   async function extractFromFile(file) {
-    if (!file) throw new Error("Nie wybrano pliku.");
-    const name = file.name || "";
-    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(name);
-    const isTxt = file.type.startsWith("text/") || /\.txt$/i.test(name);
+    return withAlchemistLoader("Odczytujemy strony z pliku PDF…", async () => {
+      if (!file) throw new Error("Nie wybrano pliku.");
+      const name = file.name || "";
+      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(name);
+      const isTxt = file.type.startsWith("text/") || /\.txt$/i.test(name);
 
-    if (isTxt) {
-      const text = (await file.text()).trim();
-      if (!text) throw new Error("Plik TXT jest pusty.");
-      return { text, format: "TXT", numPages: 0 };
-    }
+      if (isTxt) {
+        window.AlchemistLoader?.setStatus("Odczytujemy tekst z pliku…");
+        const text = (await file.text()).trim();
+        if (!text) throw new Error("Plik TXT jest pusty.");
+        return { text, format: "TXT", numPages: 0 };
+      }
 
-    if (!isPdf) {
-      throw new Error("Obsługiwane są wyłącznie pliki PDF oraz TXT.");
-    }
+      if (!isPdf) {
+        throw new Error("Obsługiwane są wyłącznie pliki PDF oraz TXT.");
+      }
 
-    if (!window.pdfjsLib) {
-      throw new Error("Biblioteka PDF.js nie została załadowana.");
-    }
+      if (!window.pdfjsLib) {
+        throw new Error("Biblioteka PDF.js nie została załadowana.");
+      }
 
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
 
-    const buffer = await file.arrayBuffer();
-    const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
-    const pages = [];
+      const buffer = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+      const pages = [];
 
-    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-      const page = await pdf.getPage(pageNum);
-      const content = await page.getTextContent();
-      const pageText = content.items
-        .map((item) => (typeof item.str === "string" ? item.str : ""))
-        .join(" ")
-        .replace(/[ \t]+/g, " ")
-        .trim();
-      if (pageText) pages.push(pageText);
-    }
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        window.AlchemistLoader?.setStatus(`Odczytujemy stronę ${pageNum} z ${pdf.numPages}…`);
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        const pageText = content.items
+          .map((item) => (typeof item.str === "string" ? item.str : ""))
+          .join(" ")
+          .replace(/[ \t]+/g, " ")
+          .trim();
+        if (pageText) pages.push(pageText);
+      }
 
-    const fullText = pages.join("\n\n").trim();
-    if (!fullText) {
-      throw new Error("Nie udało się odczytać tekstu z tego pliku PDF (może to być skan bez warstwy tekstowej).");
-    }
+      const fullText = pages.join("\n\n").trim();
+      if (!fullText) {
+        throw new Error("Nie udało się odczytać tekstu z tego pliku PDF (może to być skan bez warstwy tekstowej).");
+      }
 
-    return { text: fullText, format: "PDF", numPages: pdf.numPages };
+      return { text: fullText, format: "PDF", numPages: pdf.numPages };
+    });
   }
 
   /* ===================================================================
@@ -152,7 +171,7 @@ window.Didici = window.Didici || {};
     return JSON.parse(cleaned);
   }
 
-  async function callGeminiWithRetry(prompt, apiKey, onToast) {
+  async function callGeminiWithRetryCore(prompt, apiKey, onToast) {
     const trimmedKey = String(apiKey || "").trim();
     if (!trimmedKey) {
       throw new Error("Brak klucza Gemini API.");
@@ -234,6 +253,10 @@ window.Didici = window.Didici || {};
     throw lastError || new Error("Nieznany błąd połączenia z Gemini API.");
   }
 
+  async function callGeminiWithRetry(prompt, apiKey, onToast, statusText = "Gemini AI przygotowuje odpowiedź…") {
+    return withAlchemistLoader(statusText, () => callGeminiWithRetryCore(prompt, apiKey, onToast));
+  }
+
   /* ===================================================================
      3. ODSZUMIANIE (KONTEKSTOWE AI + FALLBACK LOKALNY)
      =================================================================== */
@@ -274,7 +297,7 @@ window.Didici = window.Didici || {};
     };
   }
 
-  async function cleanNoiseWithAI(rawText, apiKey, onToast) {
+  async function cleanNoiseWithAIInternal(rawText, apiKey, onToast) {
     const raw = String(rawText || "").replace(/\r\n/g, "\n").trim();
     const trimmedKey = String(apiKey || "").trim();
     if (!trimmedKey) return cleanNoiseLocal(raw);
@@ -289,7 +312,7 @@ window.Didici = window.Didici || {};
 
     try {
       if (typeof onToast === "function") onToast("AI analizuje tekst i oddziela szum od treści…", "info");
-      const data = await callGeminiWithRetry(prompt, trimmedKey, onToast);
+      const data = await callGeminiWithRetry(prompt, trimmedKey, onToast, "Gemini AI oczyszcza tekst z wykładowego szumu…");
       return {
         cleanedByAi: true,
         detectedTopic: truncateAtWordBoundary(String(data.detectedTopic || "Materiał do nauki"), 72),
@@ -305,6 +328,10 @@ window.Didici = window.Didici || {};
       }
       return cleanNoiseLocal(raw);
     }
+  }
+
+  async function cleanNoiseWithAI(rawText, apiKey, onToast) {
+    return withAlchemistLoader("Oczyszczamy tekst z materiału…", () => cleanNoiseWithAIInternal(rawText, apiKey, onToast));
   }
 
   /* ===================================================================
@@ -417,7 +444,7 @@ window.Didici = window.Didici || {};
     return items;
   }
 
-  async function chunkKnowledgeText({ cleanText, apiKey, onToast } = {}) {
+  async function chunkKnowledgeTextInternal({ cleanText, apiKey, onToast } = {}) {
     const text = String(cleanText || "").trim();
     if (!text) return [];
     const trimmedKey = String(apiKey || "").trim();
@@ -439,7 +466,7 @@ window.Didici = window.Didici || {};
 
     try {
       if (typeof onToast === "function") onToast("AI dzieli materiał na krótkie fragmenty wiedzy…", "info");
-      const data = await callGeminiWithRetry(prompt, trimmedKey, onToast);
+      const data = await callGeminiWithRetry(prompt, trimmedKey, onToast, "Gemini AI tworzy krótkie fragmenty wiedzy…");
       const list = Array.isArray(data.chunks) ? data.chunks : [];
       const mapped = list
         .filter((c) => c && String(c.content || "").trim())
@@ -466,6 +493,10 @@ window.Didici = window.Didici || {};
     }
   }
 
+  async function chunkKnowledgeText(options = {}) {
+    return withAlchemistLoader("Przygotowujemy krótkie fragmenty wiedzy…", () => chunkKnowledgeTextInternal(options));
+  }
+
   /* ===================================================================
      5. GENERATOR TESTÓW A–D (DLA KSIĄG ORAZ NOTATNIKA)
      =================================================================== */
@@ -484,7 +515,7 @@ window.Didici = window.Didici || {};
     return mapped;
   }
 
-  async function generateQuizWithAI({
+  async function generateQuizWithAIInternal({
     sourceText,
     count = 10,
     style = "zrozumienie",
@@ -527,7 +558,7 @@ window.Didici = window.Didici || {};
     ].join("\n\n");
 
     if (typeof onToast === "function") onToast("Gemini AI przygotowuje pytania testowe A–D…", "info");
-    const data = await callGeminiWithRetry(prompt, trimmedKey, onToast);
+    const data = await callGeminiWithRetry(prompt, trimmedKey, onToast, "Gemini AI destyluje pytania…");
     const rawList = Array.isArray(data.questions) ? data.questions : [];
 
     const mapped = rawList
@@ -551,6 +582,10 @@ window.Didici = window.Didici || {};
       throw new Error("AI nie zwróciło poprawnych pytań A–D.");
     }
     return mapped;
+  }
+
+  async function generateQuizWithAI(options = {}) {
+    return withAlchemistLoader("Gemini AI destyluje pytania…", () => generateQuizWithAIInternal(options));
   }
 
   /* ===================================================================

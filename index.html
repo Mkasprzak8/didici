@@ -21,6 +21,22 @@
   <div id="printArea" aria-hidden="true"></div>
   <div id="sparkLayer" aria-hidden="true"></div>
   <div id="toastContainer" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none" role="status" aria-live="polite"></div>
+  <div id="alchemistLoadingOverlay" class="alchemist-loading-overlay hidden" aria-hidden="true" aria-busy="false">
+    <section class="alchemist-loading-card" aria-label="Trwa przygotowywanie materiału">
+      <div class="alchemist-loader-art">
+        <span class="alchemist-loader-glow" aria-hidden="true"></span>
+        <img id="alchemistLoaderCatGif" class="alchemist-loader-cat" alt="" aria-hidden="true" draggable="false" />
+      </div>
+      <p id="alchemistLoaderStatus" class="alchemist-loader-status" role="status" aria-live="polite">Chowaniec miesza w kociołku — warzymy Twoją miksturę wiedzy…</p>
+      <div class="alchemist-loader-track" role="progressbar" aria-label="Trwa przetwarzanie" aria-valuetext="Przetwarzanie w toku">
+        <span></span>
+      </div>
+      <aside class="alchemist-loader-tip-box">
+        <p class="alchemist-loader-tip-label">Wskazówka alchemika nauki</p>
+        <p id="alchemistLoaderTip" class="alchemist-loader-tip-text"></p>
+      </aside>
+    </section>
+  </div>
 
   <div id="appShell" class="min-h-screen flex flex-col">
     <div id="loaderFallback" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[110] p-4 max-w-md w-[calc(100vw-2rem)] text-center text-sm bg-[#2a1c13] border border-[#c69848] rounded-xl shadow-2xl"></div>
@@ -122,7 +138,21 @@
         <div id="workshopCanvasPanel" class="pracownia-left-col">
           <div class="alch-panel workshop-scene-card overflow-hidden">
             <div id="workshopCanvasFrame" class="workshop-scene-frame">
+              <img id="workshopBackgroundSprite" class="workshop-layer workshop-background-sprite" alt="" aria-hidden="true" draggable="false" />
+              <img id="workshopCauldronSprite" class="workshop-layer workshop-cauldron-sprite" alt="" aria-hidden="true" draggable="false" />
+              <div class="workshop-cat-anchor">
+                <img id="workshopCatSprite" class="workshop-layer workshop-cat-sprite" alt="" aria-hidden="true" draggable="false" />
+              </div>
+              <img id="workshopCatCauldronSprite" class="workshop-layer workshop-cat-cauldron-sprite" alt="" aria-hidden="true" draggable="false" />
               <canvas id="workshopCanvas" class="w-full h-full block"></canvas>
+              <div class="workshop-atmosphere" aria-hidden="true">
+                <span class="workshop-vapor workshop-vapor-one"></span>
+                <span class="workshop-vapor workshop-vapor-two"></span>
+                <span class="workshop-vapor workshop-vapor-three"></span>
+                <span class="workshop-bubble workshop-bubble-one"></span>
+                <span class="workshop-bubble workshop-bubble-two"></span>
+                <span class="workshop-bubble workshop-bubble-three"></span>
+              </div>
             </div>
           </div>
 
@@ -144,8 +174,37 @@
             </span>
           </div>
 
-          <!-- REZERWACJA NA SZKLANE RURKI POSTĘPU -->
-          <div id="alchemyVialsDock" class="alchemy-vials-dock"></div>
+          <!-- STOJAK Z RURKAMI POSTĘPU SESJI -->
+          <section id="alchemyVialsDock" class="alchemy-vials-dock" title="Naczynia destylacyjne gotowe na esencję" aria-label="Naczynia destylacyjne gotowe na esencję">
+            <div class="alchemy-vials-rack" aria-hidden="true">
+              <span class="alchemy-vial">
+                <span class="vial-neck"></span><span class="vial-glass">
+                  <span class="vial-liquid"><i class="vial-bubble vial-bubble-one"></i><i class="vial-bubble vial-bubble-two"></i></span>
+                  <span class="vial-glint"></span><span class="vial-markings"></span>
+                </span>
+              </span>
+              <span class="alchemy-vial">
+                <span class="vial-neck"></span><span class="vial-glass">
+                  <span class="vial-liquid"><i class="vial-bubble vial-bubble-one"></i><i class="vial-bubble vial-bubble-two"></i></span>
+                  <span class="vial-glint"></span><span class="vial-markings"></span>
+                </span>
+              </span>
+              <span class="alchemy-vial">
+                <span class="vial-neck"></span><span class="vial-glass">
+                  <span class="vial-liquid"><i class="vial-bubble vial-bubble-one"></i><i class="vial-bubble vial-bubble-two"></i></span>
+                  <span class="vial-glint"></span><span class="vial-markings"></span>
+                </span>
+              </span>
+              <span class="alchemy-vial">
+                <span class="vial-neck"></span><span class="vial-glass">
+                  <span class="vial-liquid"><i class="vial-bubble vial-bubble-one"></i><i class="vial-bubble vial-bubble-two"></i></span>
+                  <span class="vial-glint"></span><span class="vial-markings"></span>
+                </span>
+              </span>
+              <span class="vials-rack-base"></span>
+            </div>
+            <p class="alchemy-vials-caption">Naczynia destylacyjne gotowe na esencję</p>
+          </section>
         </div>
 
         <!-- PRAWA KOLUMNA: PANEL AKTYWNEJ SESJI -->
@@ -208,7 +267,7 @@
                 <button id="studyModeFiszkiBtn" type="button" class="study-mode-btn">Fiszki</button>
               </div>
 
-              <span id="phase1Counter" class="text-xs font-bold text-[#4a2f18]">1 / 1</span>
+              <span id="phase1Counter" class="hidden">1 / 1</span>
               <button id="goldenFeatherBtn" type="button" class="alch-btn alch-btn-gold !min-h-[34px] text-xs inline-flex items-center gap-1.5">Zapisz do notatek</button>
             </div>
 
@@ -222,7 +281,7 @@
               </div>
             </div>
 
-            <div class="space-y-1">
+            <div class="session-progress-text space-y-1">
               <div class="flex justify-between text-xs text-[#5b3d24]">
                 <span>Esencja wiedzy</span>
                 <span id="phase1EssenceDrops">0 / 1 kropli esencji</span>
@@ -256,7 +315,7 @@
               </button>
               <span id="phase2QuizTitle" class="text-xs font-semibold text-[#5b3d24] truncate max-w-[180px]"></span>
               <div class="flex items-center gap-2 text-xs font-bold text-[#3d2612]">
-                <span id="phase2Counter">Pytanie 1 / 1</span>
+                <span id="phase2Counter" class="hidden">Pytanie 1 / 1</span>
                 <span class="px-2 py-0.5 rounded-full bg-[#e6d6b5] text-[#2e5a36] inline-flex items-center gap-1" title="Poprawne odpowiedzi">
                   <span>✓</span>
                   <span id="phase2CorrectCountText">0</span>
@@ -269,8 +328,8 @@
             </div>
 
             <!-- RUNY POSTĘPU (<= 20 pytań) LUB PASEK (> 20 pytań) -->
-            <div id="phase2RunesContainer" class="flex flex-wrap items-center gap-1.5"></div>
-            <div id="phase2BarWrapper" class="hidden w-full h-2 rounded-full bg-[#d8c39e] overflow-hidden">
+            <div id="phase2RunesContainer" class="hidden"></div>
+            <div id="phase2BarWrapper" class="hidden">
               <div id="phase2ProgressBar" class="h-full bg-[#5a8f63] transition-all" style="width:0%"></div>
             </div>
 
